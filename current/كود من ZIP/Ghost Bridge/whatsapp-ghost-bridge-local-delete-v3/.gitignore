@@ -1,9 +1,0 @@
-whatsapp.db
-whatsapp.db-*
-ghost-bridge
-*.log
-
-# Secrets and generated outputs
-.env
-*.key
-*.pem
