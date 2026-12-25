@@ -1,0 +1,32 @@
+# --- secrets and local configuration -------------------------------------
+.env
+.env.*
+!.env.example
+
+# --- WhatsApp session / auth state (NEVER commit) --------------------------
+# Default location is outside the project (~/.apex-whatsapp-bridge/), these
+# patterns protect any in-project override.
+auth/
+auth_info*/
+.auth/
+*session*/
+creds.json
+pre-key-*.json
+session-*.json
+sender-key-*.json
+app-state-sync-*.json
+lid-mapping-*.json
+
+# --- local queue / data (contains message text) ---------------------------
+data/
+.data/
+queue/
+.queue/
+*.queue.json
+
+# --- build / dependencies -------------------------------------------------
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
