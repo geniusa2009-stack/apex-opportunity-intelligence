@@ -51,6 +51,7 @@ export function fakeProvider(options: ProviderOptions): Provider {
     checkNumber: async (n) => !n.endsWith("0000"),
     recentChannelPosts: async () => 0,
     watchChannel: async () => 300,
+    requestHistory: async () => {},
     newMessageId: () => "FAKE" + Math.random().toString(36).slice(2, 12),
     async send(jid, content, messageId) {
       if (!options.canSend() || !up) throw new NotSentError("not connected or not allowed");

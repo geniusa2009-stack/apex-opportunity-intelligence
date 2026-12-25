@@ -1,6 +1,6 @@
 /** Wires the subsystems together; used by the server and by tests. */
 import { EventEmitter } from "node:events";
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, truncateSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 
@@ -78,6 +78,12 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
     },
     opened: (accountId) => {
       watch(accountId);
+      // counts only: a record that discovery works, without storing chat names here
+      void accounts
+        .provider(accountId)
+        .listGroups()
+        .then((groups) => db.audit("system", "account.visible", `account ${accountId}: ${groups.length} group(s)`))
+        .catch((error: unknown) => logger.warn("group_discovery_failed", { error }));
       void ingest.kick();
     },
     changed,
@@ -124,6 +130,13 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
       backupDaily();
       timers.push(setInterval(() => void publisher.tick().catch((error: unknown) => logger.error("publisher", { error })), 3_000));
       timers.push(setInterval(backupDaily, 3_600_000));
+      // the log file is open in append mode, so copy-and-truncate is safe
+      timers.push(setInterval(() => {
+        if (existsSync(p.log) && statSync(p.log).size > 5 * 1024 * 1024) {
+          copyFileSync(p.log, p.log + ".1");
+          truncateSync(p.log, 0);
+        }
+      }, 3_600_000));
       void ingest.kick();
       await accounts.startAll();
     },

@@ -1,5 +1,6 @@
 /** Allowlisted message -> database, then media, then the opportunity pipeline. */
 import { createHash } from "node:crypto";
+import { statfsSync } from "node:fs";
 
 import type { Db, Row } from "./db.js";
 import { now } from "./db.js";
@@ -47,6 +48,11 @@ export function createIngest(deps: IngestDeps) {
 
   async function drain(): Promise<void> {
     for (const row of db.all("SELECT * FROM messages WHERE media_status='pending' AND attempts < 5")) {
+      const disk = statfsSync(deps.mediaDir);
+      if (disk.bavail * disk.bsize < 1024 ** 3) {
+        logger.warn("low_disk_media_paused");
+        break;
+      }
       try {
         const file = await downloadMedia(JSON.parse(String(row.media_descriptor)), deps.mediaDir, deps.maxMediaBytes());
         db.run("UPDATE messages SET media_status='stored', media_path=?, media_descriptor=NULL WHERE id=?", file, row.id);
@@ -93,7 +99,10 @@ export function createIngest(deps: IngestDeps) {
       return "edited";
     }
     if (existing) {
-      const changed = item.op === "edit" ? existing.text !== item.text : source.type === "channel" && existing.content_hash !== hash;
+      // an imported record has no media checksum, so only its text can be compared
+      const imported = existing.via === "import" && !existing.account_id;
+      const changed = item.op === "edit" || imported ? existing.text !== item.text : source.type === "channel" && existing.content_hash !== hash;
+      if (imported && !changed) db.run("UPDATE messages SET account_id=?, content_hash=? WHERE id=?", accountId, hash, existing.id);
       if (!changed) {
         db.count("duplicate_messages");
         return "duplicate";

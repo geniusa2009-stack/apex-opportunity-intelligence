@@ -1,5 +1,5 @@
 /** Pipeline (detect → extract → dedupe → rules), editorial states and history. */
-import { aiExtract, type AiConfig } from "./ai.js";
+import { aiExtract, judgeDuplicate, type AiConfig } from "./ai.js";
 import type { Db, Row } from "./db.js";
 import { now } from "./db.js";
 import { CATEGORIES, extract, linkKey, normalizeText, similarity, type Extracted } from "./extract.js";
@@ -25,12 +25,13 @@ export function toOpportunity(row: Row): Row {
     createdAt: row.created_at, updatedAt: row.updated_at, messageRef: row.message_ref,
     sourceId: row.source_id, sourceName: row.source_name, sourceType: row.source_type, originalText: row.text,
     originalAt: row.ts ? new Date(row.ts * 1000).toISOString() : null, hasImage: row.media_status === "stored" && String(row.media_mime).startsWith("image/"),
-    hasFile: row.media_status === "stored", copies: row.copies ?? 1,
+    hasFile: row.media_status === "stored", copies: row.copies ?? 1, similar: row.similar ?? 0,
   };
 }
 
 const SELECT = `SELECT o.*, m.source_id, m.source_name, m.source_type, m.text, m.ts, m.media_status, m.media_mime,
-  (SELECT COUNT(*) FROM attributions a WHERE a.opportunity_id=o.id) AS copies
+  (SELECT COUNT(*) FROM attributions a WHERE a.opportunity_id=o.id) AS copies,
+  (SELECT COUNT(*) FROM duplicate_suggestions d JOIN opportunities x ON x.id=d.other_id WHERE d.opportunity_id=o.id AND d.status='open' AND x.state<>'archived') AS similar
   FROM opportunities o JOIN messages m ON m.id=o.message_ref`;
 
 export interface PipelineDeps {
@@ -67,6 +68,62 @@ export class Opportunities {
     return undefined;
   }
 
+  /** Earlier opportunities that could be the same one in other words. */
+  private candidates(data: Extracted): Row[] {
+    const rows = this.db.all(`${SELECT} WHERE o.state<>'archived' ORDER BY o.id DESC LIMIT 300`);
+    return rows
+      .filter((r) => !data.deadline || !r.deadline || data.deadline === r.deadline)
+      .map((r) => {
+        const shared = (JSON.parse(r.countries) as string[]).filter((c) => data.countries.includes(c)).length;
+        const score = (data.deadline && r.deadline === data.deadline ? 3 : 0) + (r.category === data.category ? 2 : 0) + Math.min(shared, 2);
+        return { ...r, shared, score };
+      })
+      .filter((r) => r.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6);
+  }
+
+  /**
+   * AI comparison when a provider is configured (also across languages);
+   * otherwise matching fields only, which is never merged automatically.
+   */
+  private async semanticMatch(config: AiConfig, text: string, data: Extracted): Promise<{ id: number; certain: boolean; method: string; reason: string } | undefined> {
+    const found = this.candidates(data);
+    if (!found.length) return undefined;
+    if (config.provider !== "none") {
+      try {
+        const verdict = await judgeDuplicate(config, text, found.map((r) => ({ id: r.id as number, text: String(r.text) })));
+        if (!verdict.matchId) return undefined;
+        return { id: verdict.matchId, certain: verdict.certainty === "certain", method: "ai", reason: verdict.reason };
+      } catch (error) {
+        this.aiFailed(error);
+      }
+    }
+    const same = found.find(
+      (r) =>
+        r.category === data.category && data.deadline && r.deadline === data.deadline &&
+        (r.shared > 0 || (data.organization && r.organization === data.organization) || similarity(normalizeText(data.title), normalizeText(r.title)) >= 0.2),
+    );
+    return same && { id: same.id as number, certain: false, method: "fields", reason: "same category and deadline" };
+  }
+
+  private aiFailed(error: unknown): void {
+    this.deps.logger.warn("ai_failed_using_rules", { error });
+    this.db.setSetting("aiLastError", { at: now(), message: String((error as Error).message).slice(0, 200) });
+  }
+
+  private attribute(id: number, message: Row, match: string): void {
+    this.db.run("INSERT OR IGNORE INTO attributions VALUES (?,?,?)", id, message.id, match);
+    this.db.count("duplicate_opportunities");
+    this.history(id, "system", "duplicate_attributed", `${match} from ${message.source_name}`);
+    this.db.run("UPDATE messages SET processed='duplicate' WHERE id=?", message.id);
+  }
+
+  dismissSuggestion(id: number, other: number): void {
+    this.db.run("UPDATE duplicate_suggestions SET status='dismissed' WHERE opportunity_id=? AND other_id=?", id, other);
+    this.history(id, "admin", "not_duplicate", `of #${other}`);
+  }
+
   async process(messageRef: number): Promise<void> {
     const message = this.db.get("SELECT * FROM messages WHERE id=?", messageRef);
     if (!message) return;
@@ -79,8 +136,9 @@ export class Opportunities {
       try {
         data = await aiExtract(config, text, data);
         method = `ai:${config.provider}`;
+        this.db.setSetting("aiLastError", null);
       } catch (error) {
-        this.deps.logger.warn("ai_failed_using_rules", { error });
+        this.aiFailed(error);
       }
     }
     if (!data.isOpportunity) return void mark("not_opportunity");
@@ -90,12 +148,9 @@ export class Opportunities {
 
     const norm = normalizeText(text);
     const duplicate = this.findDuplicate(norm, data);
-    if (duplicate) {
-      this.db.run("INSERT OR IGNORE INTO attributions VALUES (?,?,?)", duplicate.id, messageRef, duplicate.match);
-      this.db.count("duplicate_opportunities");
-      this.history(duplicate.id, "system", "duplicate_attributed", `${duplicate.match} from ${message.source_name}`);
-      return void mark("duplicate");
-    }
+    if (duplicate) return this.attribute(duplicate.id, message, duplicate.match);
+    const semantic = await this.semanticMatch(config, text, data);
+    if (semantic?.certain) return this.attribute(semantic.id, message, "semantic");
     const state: State = data.confidence < 0.6 || !data.links.length ? "needs_verification" : "ready_for_review";
     const stamp = now();
     const id = this.db.tx(() => {
@@ -112,6 +167,7 @@ export class Opportunities {
       return created;
     });
     this.history(id, "system", "collected", `${method}, confidence ${data.confidence}`);
+    if (semantic) this.db.run("INSERT OR IGNORE INTO duplicate_suggestions (opportunity_id, other_id, method, reason) VALUES (?,?,?,?)", id, semantic.id, semantic.method, semantic.reason);
     this.deps.onCreated(id);
   }
 
@@ -150,6 +206,10 @@ export class Opportunities {
   detail(id: number): Row {
     return {
       ...this.get(id),
+      suggestions: this.db.all(
+        "SELECT s.other_id AS otherId, s.method, s.reason, o.title FROM duplicate_suggestions s JOIN opportunities o ON o.id=s.other_id WHERE s.opportunity_id=? AND s.status='open' AND o.state<>'archived'",
+        id,
+      ),
       history: this.db.all("SELECT ts, actor, action, detail FROM history WHERE opportunity_id=? ORDER BY id DESC", id),
       attributions: this.db.all(
         "SELECT m.source_name AS source, m.ts, a.match, m.id AS messageRef FROM attributions a JOIN messages m ON m.id=a.message_ref WHERE a.opportunity_id=?",
@@ -207,6 +267,7 @@ export class Opportunities {
       }
     });
     this.setState(from, "archived");
+    this.db.run("UPDATE duplicate_suggestions SET status='merged' WHERE (opportunity_id=? AND other_id=?) OR (opportunity_id=? AND other_id=?)", into, from, from, into);
     this.history(into, "admin", "merged", `from #${from}`);
     this.db.count("duplicate_opportunities");
   }

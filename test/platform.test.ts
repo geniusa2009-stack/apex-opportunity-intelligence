@@ -69,6 +69,7 @@ describe("accounts and collection", () => {
   it("collects allowlisted sources only and isolates accounts", async () => {
     const app = await boot();
     const a = await app.accounts.add("A", "collect");
+    await wait();
     const b = await app.accounts.add("B", "collect");
     await wait();
     group(app, a);
@@ -238,5 +239,74 @@ describe("web security and data", () => {
     await app.ingest.kick();
     assert.equal(app.opportunities.list().length, 1);
     assert.ok(readFileSync(app.db.backup(app.paths.backups)).length > 1000);
+  });
+});
+
+/** A stand-in for an OpenAI-compatible endpoint; no real model is involved. */
+async function modelStub(reply: (system: string, user: string) => object) {
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const [system, user] = (JSON.parse(raw) as { messages: Array<{ content: string }> }).messages;
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply(system!.content, user!.content)) } }] }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, close: () => server.close() };
+}
+const REWORDED = "Turkiye Burslari: the government of Turkey covers tuition and housing for undergraduates. Scholarship applications close 20 February 2027. https://other.example/apply-now";
+
+describe("hardening", () => {
+  it("treats a re-fetched imported post as the same post, not an edit", async () => {
+    const app = await boot();
+    const file = path.join(app.paths.home, "messages.json");
+    writeFileSync(file, JSON.stringify([{ message_id: "7", source_id: "1@newsletter", source_type: "channel", source_name: "Apex", original_timestamp: "2026-12-20T00:00:00Z", collected_at: "x", text: ARABIC, media: null }]));
+    importExport(app, file);
+    await app.ingest.kick();
+    const id = await app.accounts.add("A", "collect");
+    await wait();
+    app.db.run("UPDATE sources SET account_id=?, enabled=1", id);
+    const before = app.opportunities.list()[0]!.state;
+    const message = { key: { remoteJid: "1@newsletter", server_id: "7", id: "7" }, message: { imageMessage: { caption: ARABIC, fileSha256: Buffer.from("x") } }, messageTimestamp: 1_790_000_000 };
+    assert.equal(app.ingest.handle(id, message as never, "fetch"), "duplicate");
+    assert.equal(app.opportunities.list()[0]!.state, before);
+  });
+  it("allows one pairing at a time, stops expired codes and restarts paired accounts only", async () => {
+    process.env.APEX_FAKE_PAIR_MS = "5000";
+    const app = await boot();
+    const id = await app.accounts.add("A", "collect");
+    await assert.rejects(app.accounts.add("B", "collect"), /waiting to be paired/);
+    await wait();
+    fakeOf(app, id).drop(408);
+    await wait();
+    assert.equal(app.accounts.row(id).state, "disconnected");
+    app.stop();
+    const again = await boot(app.paths.home);
+    assert.equal(again.accounts.row(id).state, "disconnected");
+    process.env.APEX_FAKE_PAIR_MS = "20";
+  });
+  it("uses the configured model to recognise a reworded opportunity", async () => {
+    const { app, account } = await seeded();
+    const stub = await modelStub((system) => (system.startsWith("You compare") ? { matchId: 1, certainty: "certain", reason: "same programme" } : { isOpportunity: true, category: "scholarship", title: "Turkiye Burslari", links: [] }));
+    app.db.setSetting("settings", { ...getSettings(app.db), aiProvider: "openai", aiModel: "stub", aiBaseUrl: stub.url });
+    post(app, account, "120000000001@g.us", "r1", REWORDED);
+    await app.ingest.idle();
+    stub.close();
+    assert.equal(app.opportunities.list().length, 1);
+    assert.equal(app.opportunities.detail(1).attributions.length, 2);
+    assert.equal(app.db.get("SELECT match FROM attributions WHERE match='semantic'")!.match, "semantic");
+  });
+  it("only suggests a merge without a model, and never calls Anthropic without a saved key", async () => {
+    const { app, account } = await seeded();
+    app.db.setSetting("settings", { ...getSettings(app.db), aiProvider: "anthropic" });
+    post(app, account, "120000000001@g.us", "r1", REWORDED);
+    await app.ingest.idle();
+    assert.equal(app.opportunities.list().length, 2, "not merged automatically");
+    assert.match(app.db.setting<{ message: string }>("aiLastError", { message: "" }).message, /no API key/);
+    const [suggestion] = app.opportunities.detail(2).suggestions;
+    assert.equal(suggestion!.otherId, 1);
+    app.opportunities.dismissSuggestion(2, 1);
+    assert.equal(app.opportunities.detail(2).suggestions.length, 0);
   });
 });

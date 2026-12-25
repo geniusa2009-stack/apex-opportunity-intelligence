@@ -3,11 +3,12 @@ import { statSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { aiExtract } from "./ai.js";
 import type { App } from "./app.js";
 import type { Role } from "./accounts.js";
 import type { Row } from "./db.js";
 import { now } from "./db.js";
-import { CATEGORIES } from "./extract.js";
+import { CATEGORIES, extract } from "./extract.js";
 import { fakes } from "./fake.js";
 import { STATES, type State } from "./opportunities.js";
 import { getSettings, getAiKey, setAiKey, updateSettings } from "./settings.js";
@@ -36,6 +37,13 @@ export function createApi(app: App) {
   const counter = (name: string) => Number(db.get("SELECT n FROM counters WHERE name=?", name)?.n ?? 0);
   let cpu = { at: Date.now(), usage: process.cpuUsage() };
 
+  let sizes = { at: 0, storage: 0, media: 0 };
+  /** walking the data folder on every refresh would be wasted work */
+  const usage = () => {
+    if (Date.now() - sizes.at > 60_000) sizes = { at: Date.now(), storage: folderSize(app.paths.home), media: folderSize(app.paths.media) };
+    return sizes;
+  };
+
   const system = () => {
     const elapsed = Math.max(1, Date.now() - cpu.at);
     const used = process.cpuUsage(cpu.usage);
@@ -45,8 +53,9 @@ export function createApi(app: App) {
       rssMB: Math.round(process.memoryUsage.rss() / 1048576),
       cpuPercent: percent,
       uptimeSeconds: Math.round(process.uptime()),
-      storageBytes: folderSize(app.paths.home),
-      mediaBytes: folderSize(app.paths.media),
+      storageBytes: usage().storage,
+      mediaBytes: usage().media,
+      aiLastError: db.setting<{ at: string; message: string } | null>("aiLastError", null),
       freeMemoryMB: Math.round(os.freemem() / 1048576),
       node: process.version,
       keyStorage: app.vault.storage,
@@ -149,6 +158,7 @@ export function createApi(app: App) {
     let error: string | null = null;
     try {
       groups = await accounts.provider(id).listGroups();
+      db.audit("admin", "discovery", `account ${id}: ${groups.length} group(s)`);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -200,8 +210,18 @@ export function createApi(app: App) {
   });
   on("POST", "/api/sources/:id/import", async ({ params }) => {
     const source = db.get("SELECT * FROM sources WHERE id=?", params[0]!);
-    if (source?.type !== "channel") throw new Error("history import is only supported for channels (recent posts)");
-    return { fetched: await accounts.provider(source.account_id).recentChannelPosts(source.jid, 50) };
+    if (!source?.account_id) throw new Error("this source has no account");
+    const provider = accounts.provider(source.account_id);
+    if (source.type === "channel") {
+      const fetched = await provider.recentChannelPosts(source.jid, 50);
+      db.audit("admin", "history.fetched", `source ${source.id}: ${fetched} post(s)`);
+      return { fetched };
+    }
+    const oldest = db.get("SELECT message_id, ts FROM messages WHERE source_id=? ORDER BY ts LIMIT 1", source.id);
+    if (!oldest) throw new Error("older messages can be requested only after one message has been collected");
+    await provider.requestHistory(source.jid, oldest.message_id, oldest.ts * 1000, 50);
+    db.audit("admin", "history.requested", `source ${source.id}`);
+    return { requested: true };
   });
 
   on("GET", "/api/messages", () =>
@@ -230,6 +250,7 @@ export function createApi(app: App) {
     return { updated: ids.length };
   });
   on("POST", "/api/opportunities/merge", ({ body }) => (opportunities.merge(Number(body.into), Number(body.from)), changed("opportunities"), { ok: true }));
+  on("POST", "/api/opportunities/:id/not-duplicate", ({ params, body }) => (opportunities.dismissSuggestion(params[0]!, Number(body.other)), changed("opportunities"), { ok: true }));
   on("GET", "/api/opportunities/:id/preview", ({ params, query }) => ({ body: publisher.preview(params[0]!, query.get("lang") === "en" ? "en" : "ar") }));
 
   on("GET", "/api/destinations", destinationRows);
@@ -310,6 +331,18 @@ export function createApi(app: App) {
     if (typeof aiKey === "string") setAiKey(db, app.vault, aiKey.trim());
     db.audit("admin", "settings.updated", Object.keys(rest).join(", "));
     return settings;
+  });
+
+  /** One synthetic post through the configured provider, so a key or model can be checked. */
+  on("POST", "/api/settings/ai-test", async () => {
+    const s = getSettings(db);
+    if (s.aiProvider === "none") throw new Error("choose a provider and save first");
+    const sample = "Test post: APEX sample scholarship, fully funded. Ages 17 to 21. Deadline: 5 March 2027. https://example.org/sample";
+    const started = Date.now();
+    const out = await aiExtract({ provider: s.aiProvider, model: s.aiModel, baseUrl: s.aiBaseUrl, apiKey: getAiKey(db, app.vault) }, sample, extract(sample));
+    db.audit("admin", "ai.test", `${s.aiProvider} ${s.aiModel}: ok`);
+    db.setSetting("aiLastError", null);
+    return { milliseconds: Date.now() - started, title: out.title, deadline: out.deadline, category: out.category };
   });
 
   if (app.simulated) {

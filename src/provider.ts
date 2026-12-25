@@ -40,6 +40,8 @@ export interface Provider {
   checkNumber(phone: string): Promise<boolean>;
   recentChannelPosts(jid: string, count: number): Promise<number>;
   watchChannel(jid: string): Promise<number>;
+  /** ask the phone for messages older than one already collected; they arrive later, if at all */
+  requestHistory(jid: string, oldestId: string, oldestTimestampMs: number, count: number): Promise<void>;
   newMessageId(): string;
   send(jid: string, content: Outgoing, messageId: string): Promise<void>;
 }
@@ -125,7 +127,8 @@ export function baileysProvider(options: ProviderOptions): Provider {
       logger: baileysLogger(),
       markOnlineOnConnect: false,
       syncFullHistory: false,
-      shouldSyncHistoryMessage: () => false,
+      // only answers to an explicit history request; never the bulk history download
+      shouldSyncHistoryMessage: ({ syncType }) => syncType === baileys.proto.HistorySync.HistorySyncType.ON_DEMAND,
       generateHighQualityLinkPreview: false,
       getMessage: async () => undefined,
     });
@@ -133,6 +136,10 @@ export function baileysProvider(options: ProviderOptions): Provider {
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       if (type !== "notify" && type !== "append") return;
       for (const message of messages) events.message(message as unknown as WAMessageLike, "live");
+    });
+    sock.ev.on("messaging-history.set", ({ messages, syncType }) => {
+      if (syncType !== baileys.proto.HistorySync.HistorySyncType.ON_DEMAND) return;
+      for (const message of messages) events.message(message as unknown as WAMessageLike, "fetch");
     });
     const contacts = (list: Array<{ id?: string | null; name?: string | null; notify?: string | null }>) =>
       events.contacts(list.filter((c) => c.id).map((c) => ({ jid: c.id as string, name: c.name ?? c.notify ?? "" })));
@@ -207,6 +214,9 @@ export function baileysProvider(options: ProviderOptions): Provider {
     },
     async watchChannel(jid) {
       return Number((await need().subscribeNewsletterUpdates(jid))?.duration) || 300;
+    },
+    async requestHistory(jid, oldestId, oldestTimestampMs, count) {
+      await need().fetchMessageHistory(count, { remoteJid: jid, id: oldestId, fromMe: false }, oldestTimestampMs);
     },
     newMessageId: () => "3EB0" + Math.random().toString(16).slice(2, 10).toUpperCase() + Date.now().toString(16).toUpperCase(),
     async send(jid, content, messageId) {

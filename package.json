@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "npm run build && node --disable-warning=ExperimentalWarning --test --test-reporter=spec dist/test/*.test.js",
-    "e2e": "npm run build && node --disable-warning=ExperimentalWarning dist/test/e2e.js",
+    "e2e": "npm run build && node --disable-warning=ExperimentalWarning dist/test/e2e.js && node --disable-warning=ExperimentalWarning dist/test/e2e-controls.js",
     "start": "node --disable-warning=ExperimentalWarning dist/src/main.js start",
     "stop": "node --disable-warning=ExperimentalWarning dist/src/main.js stop",
     "restart": "node --disable-warning=ExperimentalWarning dist/src/main.js restart",
@@ -22,7 +22,8 @@
     "backup": "node --disable-warning=ExperimentalWarning dist/src/main.js backup",
     "restore": "node --disable-warning=ExperimentalWarning dist/src/main.js restore",
     "import": "node --disable-warning=ExperimentalWarning dist/src/main.js import",
-    "reset-password": "node --disable-warning=ExperimentalWarning dist/src/main.js reset-password"
+    "reset-password": "node --disable-warning=ExperimentalWarning dist/src/main.js reset-password",
+    "autostart": "node --disable-warning=ExperimentalWarning dist/src/main.js autostart"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",

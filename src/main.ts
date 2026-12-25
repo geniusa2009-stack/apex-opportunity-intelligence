@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createApp, importExport } from "./app.js";
+import * as autostart from "./autostart.js";
 import { Db, paths } from "./db.js";
 import { createLogger } from "./logger.js";
 import { acquireLock, alivePid } from "./runtime.js";
@@ -16,6 +17,13 @@ const SELF = fileURLToPath(import.meta.url);
 process.stdout.on("error", () => {}); // e.g. piped into `head`
 const say = (line: string): void => {
   process.stdout.write(line + "\n");
+};
+/** The LaunchAgent belongs to the real data folder only. */
+const managed = (): boolean => !process.env.APEX_HOME && process.platform === "darwin" && autostart.installed();
+const agentPlist = (): string => {
+  // the Homebrew "opt" link survives upgrades; the versioned Cellar path does not
+  const stable = "/opt/homebrew/opt/node@22/bin/node";
+  return autostart.plist(existsSync(stable) ? stable : process.execPath, SELF, P.log);
 };
 
 async function run(): Promise<void> {
@@ -47,9 +55,13 @@ function start(): void {
   const running = alivePid(P.lock);
   if (running) return say(`Already running (pid ${running}): http://127.0.0.1:${PORT}`);
   mkdirSync(path.dirname(P.log), { recursive: true, mode: 0o700 });
+  if (managed() && autostart.loaded()) {
+    autostart.kickstart();
+    return say(`Started by launchd: http://127.0.0.1:${PORT}`);
+  }
   if (existsSync(P.log) && statSync(P.log).size > 5 * 1024 * 1024) renameSync(P.log, P.log + ".1");
   const fd = openSync(P.log, "a", 0o600);
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", SELF, "run"], { detached: true, stdio: ["ignore", fd, fd] });
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "--max-old-space-size=384", SELF, "run"], { detached: true, stdio: ["ignore", fd, fd] });
   child.unref();
   closeSync(fd);
   say(`Started (pid ${child.pid}): http://127.0.0.1:${PORT}`);
@@ -71,6 +83,7 @@ function status(): void {
     say(`memory (resident): ${Math.round(Number(rss) / 1024)} MB, cpu: ${cpu}%`);
   }
   say(`data: ${P.home}`);
+  say(`automatic start: ${managed() ? (autostart.loaded() ? "enabled" : "installed, not loaded") : "disabled"}`);
 }
 
 async function main(): Promise<void> {
@@ -84,6 +97,21 @@ async function main(): Promise<void> {
     return start();
   }
   if (command === "status") return status();
+  if (command === "autostart") {
+    if (process.platform !== "darwin") throw new Error("macOS only");
+    if (arg === "print") return say(agentPlist());
+    if (process.env.APEX_HOME) throw new Error("unset APEX_HOME first");
+    if (arg === "enable") {
+      await stop(); // one instance only
+      autostart.enable(agentPlist());
+      return say(`Enabled: starts at login and after a crash. File: ${autostart.plistPath()}`);
+    }
+    if (arg === "disable") {
+      autostart.disable();
+      return say("Disabled and stopped. Run `npm start` to start it by hand.");
+    }
+    return say(`automatic start: ${autostart.installed() ? (autostart.loaded() ? "enabled" : "installed, not loaded") : "disabled"}`);
+  }
   if (command === "logs") return say(existsSync(P.log) ? readFileSync(P.log, "utf8").split("\n").slice(-40).join("\n") : "no logs yet");
   if (command === "backup") {
     const db = new Db(P.db);
@@ -115,7 +143,7 @@ async function main(): Promise<void> {
     db.close();
     return say("Password cleared; set a new one in the dashboard.");
   }
-  throw new Error("commands: start | stop | restart | status | logs | run | backup | restore | import | reset-password");
+  throw new Error("commands: start | stop | restart | status | logs | run | autostart enable|disable|status|print | backup | restore | import | reset-password");
 }
 
 main().catch((error: unknown) => {

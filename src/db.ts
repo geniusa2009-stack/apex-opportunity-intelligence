@@ -73,6 +73,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS jobs_once ON jobs (opportunity_id, destination
 CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
   conditions TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT);
+CREATE TABLE IF NOT EXISTS duplicate_suggestions (opportunity_id INTEGER NOT NULL, other_id INTEGER NOT NULL, method TEXT NOT NULL,
+  reason TEXT, status TEXT NOT NULL DEFAULT 'open', PRIMARY KEY (opportunity_id, other_id));
+CREATE INDEX IF NOT EXISTS messages_source ON messages (source_id);
+CREATE INDEX IF NOT EXISTS opportunities_message ON opportunities (message_ref);
+CREATE INDEX IF NOT EXISTS jobs_due ON jobs (status, scheduled_at);
+CREATE INDEX IF NOT EXISTS audit_action ON audit (action, ts);
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, n INTEGER NOT NULL);
 `;
 

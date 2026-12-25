@@ -17,7 +17,7 @@ Base `http://127.0.0.1:4817`. JSON. Sign in first; every non-GET needs `content-
 | GET `/api/accounts/:id/discover`, `/api/contacts` | |
 | GET, POST `/api/sources` | `accountId`, `type`, `value`, `name` |
 | PATCH, DELETE `/api/sources/:id` | `enabled`, `name`, `keywords`, `languages`, `categories` |
-| POST `/api/sources/:id/import` | channels only |
+| POST `/api/sources/:id/import` | channels: fetch recent; groups and chats: request older |
 | GET `/api/messages`; POST `/api/messages/reprocess` | |
 | GET `/api/opportunities` | `state`, `category`, `q`, `source`, `sort` |
 | GET, PATCH `/api/opportunities/:id` | editable fields |
@@ -32,6 +32,8 @@ Base `http://127.0.0.1:4817`. JSON. Sign in first; every non-GET needs `content-
 | POST `/api/emergency-stop` | `stop` |
 | GET, POST `/api/rules`; POST `/api/rules/dry-run`; DELETE `/api/rules/:id` | |
 | GET, PATCH `/api/settings` | |
+| POST `/api/settings/ai-test` | sends one sample post to the provider |
+| POST `/api/opportunities/:id/not-duplicate` | `other` |
 | GET `/media/:messageRef` | |
 
 `POST /api/test/message` exists only with `APEX_PROVIDER=fake`.

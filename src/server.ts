@@ -125,6 +125,8 @@ export function createServer(app: App, port: number): http.Server {
     if (method !== "GET" && req.headers["x-csrf"] !== current.csrf) return send(res, 403, { error: "invalid CSRF token" });
     if (url.pathname === "/api/logout") {
       db.run("DELETE FROM web_sessions WHERE csrf=?", current.csrf);
+      streams.forEach((s) => s.end()); // other tabs reconnect only if still signed in
+      streams.clear();
       return send(res, 200, {}, { "set-cookie": "apex_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" });
     }
     if (url.pathname === "/api/events") {

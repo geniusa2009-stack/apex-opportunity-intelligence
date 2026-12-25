@@ -18,7 +18,11 @@ function h(tag, props, ...kids) {
   el.append(...kids.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return el;
 }
-const btn = (label, onclick, cls) => h("button", { type: "button", class: cls, onclick: guard(onclick) }, t(label));
+const btn = (label, onclick, cls) => h("button", { type: "button", class: cls, onclick: guard(async (e) => {
+  const el = e.currentTarget;
+  el.disabled = true;
+  try { await onclick(e); } finally { el.disabled = false; }
+}) }, t(label));
 const field = (label, control, cls) => h("label", { class: cls }, t(label), control);
 const check = (label, control) => h("label", { class: "check" }, control, t(label));
 const input = (name, props) => h("input", { name, ...props });
@@ -58,10 +62,18 @@ async function api(path, method = "GET", body) {
 }
 
 const values = (form) => Object.fromEntries(new FormData(form));
-const form = (onsubmit, ...kids) => h("form", { class: "form", onsubmit: guard(async (e) => { e.preventDefault(); await onsubmit(values(e.target), e.target); }) }, ...kids);
+const dirty = (e) => (e.currentTarget.dataset.dirty = "1");
+const form = (onsubmit, ...kids) => h("form", { class: "form", oninput: dirty, onchange: dirty, onsubmit: guard(async (e) => {
+  e.preventDefault();
+  const el = e.target;
+  if (el.dataset.busy) return;
+  el.dataset.busy = "1";
+  try { await onsubmit(values(el), el); } finally { delete el.dataset.busy; }
+}) }, ...kids);
 const submit = (label) => h("button", { class: "primary" }, t(label));
 const csv = (s) => String(s || "").split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
 const accountOptions = (accounts, filter = () => true) => [["", t("Choose…")], ...accounts.filter(filter).map((a) => [a.id, `${a.label}${a.phone ? " · +" + a.phone : ""}`])];
+const primaryOf = (accounts, filter = () => true) => accounts.filter(filter).find((a) => a.primary && a.phone)?.id ?? "";
 
 /* ---------- pages ---------- */
 const pages = {};
@@ -120,7 +132,7 @@ pages.sources = async () => {
       valueBox.replaceChildren(field("Group", select("value", [["", t("Choose…")], ...found.groups.map((g) => [g.id, g.name])], "", { required: true })));
     } else valueBox.replaceChildren(field(type === "channel" ? "Channel link" : "Phone number with country code", input("value", { required: true, dir: "ltr" })));
   });
-  const accountSelect = select("accountId", accountOptions(accounts, (a) => a.role !== "publish"), "", { required: true, onchange: setValue });
+  const accountSelect = select("accountId", accountOptions(accounts, (a) => a.role !== "publish"), primaryOf(accounts, (a) => a.role !== "publish"), { required: true, onchange: setValue });
   const typeSelect = select("type", opts(["channel", "group", "dm"]), "channel", { onchange: setValue });
   setValue();
   const patch = async (s, body) => { await api(`/api/sources/${s.id}`, "PATCH", body); render(); };
@@ -135,7 +147,7 @@ pages.sources = async () => {
       h("div", null, h("b", null, s.name), h("div", { class: "muted", dir: "ltr" }, s.jid), s.lastError && h("div", { class: "pill warn" }, s.lastError + (s.retries ? ` (×${s.retries})` : ""))),
       t(s.type), s.account || "—", pill(s.enabled ? "enabled" : "disabled"), fmt(s.lastAt), s.messages, s.opportunities,
       h("div", { class: "row" }, btn(s.enabled ? "Disable" : "Enable", () => patch(s, { enabled: !s.enabled })), btn("Filters", () => filters(s)),
-        s.type === "channel" && s.accountId && btn("Fetch recent posts", async () => { const r = await api(`/api/sources/${s.id}/import`, "POST"); toast(String(r.fetched)); render(); }),
+        s.accountId && btn(s.type === "channel" ? "Fetch recent posts" : "Request older messages", async () => { const r = await api(`/api/sources/${s.id}/import`, "POST"); toast(r.requested ? t("Requested from your phone; messages arrive if it answers.") : `${t("Fetched")}: ${r.fetched}`); render(); }),
         btn("Remove", async () => { if (confirm(t("Remove this source? Collected data is kept."))) { await api(`/api/sources/${s.id}`, "DELETE"); render(); } }, "danger")),
     ]))),
   ];
@@ -144,6 +156,7 @@ pages.sources = async () => {
 let discoverAccount = "";
 pages.groups = async () => {
   const accounts = await api("/api/accounts");
+  discoverAccount = discoverAccount || primaryOf(accounts);
   const out = h("div");
   const load = async () => {
     if (!discoverAccount) return;
@@ -188,7 +201,7 @@ async function listing(kind) {
         h("div", { class: "row between" }, h("div", { class: "row" }, kind === "review" && h("input", { type: "checkbox", "aria-label": "select", checked: selected.has(o.id), onclick: (e) => e.stopPropagation(), onchange: (e) => (e.target.checked ? selected.add(o.id) : selected.delete(o.id)) }), pill(o.category)), pill(o.state)),
         h("h3", { dir: "auto" }, o.title),
         h("p", { class: "muted" }, t("Deadline"), ": ", h("bdi", null, o.deadline || o.deadlineText || t("not stated"))),
-        h("p", { class: "muted" }, o.sourceName, " · ", t("Confidence"), " ", Math.round(o.confidence * 100), "%", o.copies > 1 ? ` · ×${o.copies}` : "", o.hasImage ? " · 🖼" : "")))) : empty());
+        h("p", { class: "muted" }, o.sourceName, " · ", t("Confidence"), " ", Math.round(o.confidence * 100), "%", o.copies > 1 ? ` · ×${o.copies}` : "", o.similar ? ` · ⚠ ${t("Possible duplicate")}` : "", o.hasImage ? " · 🖼" : "")))) : empty());
   });
   const change = (key) => (e) => { f[key] = e.target.value; load(); };
   await load();
@@ -217,6 +230,11 @@ async function openOpportunity(id) {
     o.verification !== "verified" && h("p", { class: "muted" }, t("Extracted automatically; not independently verified.")),
     o.hasImage && h("p", null, h("img", { class: "preview", src: `/media/${o.messageRef}`, alt: "" })),
     o.hasFile && !o.hasImage && h("p", null, h("a", { href: `/media/${o.messageRef}` }, t("Download attachment"))),
+    o.suggestions.map((s) => h("div", { class: "card" },
+      h("b", null, t("Possible duplicate"), ` #${s.otherId}: `), h("bdi", null, s.title), h("p", { class: "muted", dir: "auto" }, `${s.method === "ai" ? "AI" : t("Matching fields")}: ${s.reason || ""}`),
+      h("div", { class: "row" },
+        btn("Merge", async () => { await api("/api/opportunities/merge", "POST", { into: s.otherId, from: id }); closeDialog(); render(); }),
+        btn("Not a duplicate", async () => { await api(`/api/opportunities/${id}/not-duplicate`, "POST", { other: s.otherId }); await again(); })))),
     h("h2", null, t("Original message"), " · ", o.sourceName, " · ", fmt(o.originalAt)),
     h("div", { class: "original" }, o.originalText),
     h("p"),
@@ -281,7 +299,7 @@ pages.publishing = async () => {
     ]))),
     card("Destinations",
       form(async (v, el) => { v.consent = el.elements.consent?.checked || false; await api("/api/destinations", "POST", v); render(); },
-        field("Account", select("accountId", accountOptions(accounts, (a) => a.role !== "collect"), "", { required: true })), field("Type", typeSelect),
+        field("Account", select("accountId", accountOptions(accounts, (a) => a.role !== "collect"), primaryOf(accounts, (a) => a.role !== "collect"), { required: true })), field("Type", typeSelect),
         field("Value", input("value", { required: true, dir: "ltr", placeholder: "…@g.us / https://whatsapp.com/channel/… / 2010…" })), field("Name (optional)", input("name")),
         field("Category", input("category")), field("Language", select("language", [["ar", "العربية"], ["en", "English"]], "ar")), consent, submit("Add destination")),
       table(["Name", "Type", "Category", "Account", "Status", "Actions"], destinations.map((d) => [d.name, t(d.type), d.category || "—", d.account || "—",
@@ -347,7 +365,7 @@ pages.audit = async () => {
 
 pages.health = async () => {
   const s = await api("/api/system");
-  const rows = [["Database check", s.integrity], ["Memory", s.rssMB + " MB"], ["CPU", s.cpuPercent + "%"], ["Uptime", s.uptimeSeconds + " s"], ["Storage", mb(s.storageBytes)], ["Media", mb(s.mediaBytes)], ["Free memory", s.freeMemoryMB + " MB"], ["Session key kept in", s.keyStorage], ["Data folder", h("span", { dir: "ltr" }, s.dataDir)], ["Node", s.node]];
+  const rows = [["Database check", s.integrity], ["Memory", s.rssMB + " MB"], ["CPU", s.cpuPercent + "%"], ["Uptime", s.uptimeSeconds + " s"], ["Storage", mb(s.storageBytes)], ["Media", mb(s.mediaBytes)], ["Free memory", s.freeMemoryMB + " MB"], ["Session key kept in", s.keyStorage], ["Data folder", h("span", { dir: "ltr" }, s.dataDir)], ["Node", s.node], ["Last AI error", s.aiLastError ? `${fmt(s.aiLastError.at)} · ${s.aiLastError.message}` : "—"]];
   return [card("System Health", table(["Name", "Value"], rows.map(([k, v]) => [t(k), v]))),
     card("Source errors", table(["Source", "Detail", "Attempts"], s.errors.map((e) => [e.name, e.last_error, e.retries]))),
     card("Backups", h("div", { class: "row" }, btn("Back up now", async () => { await api("/api/system/backup", "POST"); render(); }, "primary")), table(["Name"], s.backups.map((b) => [h("span", { dir: "ltr" }, b)])))];
@@ -373,7 +391,8 @@ pages.settings = async () => {
       field("Provider", select("aiProvider", [["none", t("Rules only")], ["anthropic", "Anthropic (Claude)"], ["openai", "OpenAI-compatible / Ollama"]], s.aiProvider)),
       field("Model", input("aiModel", { value: s.aiModel, dir: "ltr" })), field("Base URL", input("aiBaseUrl", { value: s.aiBaseUrl, dir: "ltr" })),
       field("API key", input("aiKey", { type: "password", autocomplete: "off", dir: "ltr" })), submit("Save")),
-      h("p", { class: "muted" }, t("Message text is sent to the provider you choose."), " ", s.aiKeySet ? t("A key is saved. Leave empty to keep it.") : "")),
+      h("p", { class: "muted" }, t("Message text is sent to the provider you choose."), " ", s.aiKeySet ? t("A key is saved. Leave empty to keep it.") : ""),
+      h("div", { class: "row" }, btn("Test AI (sends one sample post)", async () => { const r = await api("/api/settings/ai-test", "POST"); toast(`OK · ${r.milliseconds} ms · ${r.category} · ${r.deadline}`); }))),
     card("Publishing templates", form(save(), field("Arabic template", h("textarea", { name: "templateAr", rows: 12, value: s.templateAr, dir: "rtl" }), "wide"), field("English template", h("textarea", { name: "templateEn", rows: 12, value: s.templateEn, dir: "ltr" }), "wide"), submit("Save"))),
   ];
 };
@@ -400,11 +419,12 @@ function openDialog(title, content) {
 const closeDialog = () => dialog?.close();
 
 async function render(soft) {
-  const id = current(), mine = ++sequence;
+  const id = current();
   const content = document.querySelector(".content");
   if (!content) return;
-  // live updates must not wipe what is being typed
-  if (soft && (dialog || document.activeElement?.closest?.(".content form") || document.querySelector(".content form input[name=name]:not(:placeholder-shown)") && id === "rules")) return;
+  // live updates must not wipe what is being typed or chosen
+  if (soft && (dialog || document.querySelector(".content form[data-dirty]") || document.activeElement?.closest?.(".content form"))) return;
+  const mine = ++sequence; // only after the check: a skipped refresh must not cancel a running one
   for (const a of document.querySelectorAll("nav a")) a.classList.toggle("on", a.dataset.page === id);
   if (!soft) {
     window.scrollTo(0, 0);

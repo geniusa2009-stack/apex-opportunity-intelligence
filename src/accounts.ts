@@ -67,6 +67,9 @@ export class Accounts {
 
   async add(label: string, role: Role): Promise<number> {
     if (!ROLES.includes(role)) throw new Error("invalid role");
+    for (const [id] of this.live) {
+      if (!this.row(id).phone) throw new Error("another account is waiting to be paired; scan its code or remove it first");
+    }
     const first = !this.db.get("SELECT 1 FROM accounts");
     const { id } = this.db.run(
       "INSERT INTO accounts (label, role, is_primary, auth_ns, state, created_at) VALUES (?,?,?,?,?,?)",
@@ -116,7 +119,13 @@ export class Accounts {
           this.hooks.opened(id);
         },
         close: (code, fatal) => {
+          // nobody scanned the code: stop instead of requesting new codes forever
+          if (code === 408 && this.staging.get(id) === entry) return this.discard(id, entry, true);
           if (this.live.get(id) !== entry) return;
+          if (code === 408 && !this.row(id).phone) {
+            this.discard(id, entry, false);
+            return this.state(id, "disconnected", "QR code expired; press Reconnect for a new one");
+          }
           this.clearTimers(entry);
           this.logger.warn("account_disconnected", { account: id, code });
           this.state(id, fatal ? "error" : "reconnecting", fatal ?? `code ${code ?? "unknown"}`);
@@ -233,12 +242,15 @@ export class Accounts {
       this.db.run("UPDATE destinations SET enabled=0 WHERE account_id=?", id);
       this.db.run("UPDATE jobs SET status='cancelled', error='account removed' WHERE account_id=? AND status IN ('queued','paused')", id);
       this.db.run("DELETE FROM accounts WHERE id=?", id);
+      if (account.is_primary) {
+        this.db.run("UPDATE accounts SET is_primary=1 WHERE id=(SELECT id FROM accounts ORDER BY phone IS NULL, id LIMIT 1)");
+      }
     });
     this.hooks.changed("accounts");
   }
 
   async startAll(): Promise<void> {
-    for (const a of this.db.all("SELECT id FROM accounts WHERE enabled=1")) {
+    for (const a of this.db.all("SELECT id FROM accounts WHERE enabled=1 AND phone IS NOT NULL")) {
       await this.connect(a.id as number).catch((error: unknown) => this.logger.error("account_start_failed", { error }));
     }
   }

@@ -2,7 +2,7 @@
 
 Data folder `~/.apex-opportunity-intelligence`: `data/platform.db`, `media/`, `backups/`, `logs/server.log`.
 
-Tables: `accounts`, `auth_state` (encrypted), `connection_events`, `sources`, `contacts`, `messages` (original text, unique per chat and message id), `opportunities`, `attributions` (every sighting of an opportunity), `history`, `destinations`, `jobs`, `rules`, `audit`, `settings`, `counters`, `admin`, `web_sessions`.
+Tables: `accounts`, `auth_state` (encrypted), `connection_events`, `sources`, `contacts`, `messages` (original text, unique per chat and message id), `opportunities`, `attributions` (every sighting of an opportunity), `duplicate_suggestions`, `history`, `destinations`, `jobs`, `rules`, `audit`, `settings`, `counters`, `admin`, `web_sessions`.
 
 ## Backup and restore
 A database backup is taken daily and on demand (`npm run backup`, or System Health).

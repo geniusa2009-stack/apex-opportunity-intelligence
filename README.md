@@ -31,10 +31,13 @@ Open http://127.0.0.1:4817, set an administrator password, then **WhatsApp Accou
 | `npm run restore -- <file>` | restore (server stopped) |
 | `npm run import -- <messages.json>` | read a Phase 1 collector export (server stopped) |
 | `npm run reset-password` | clear the administrator password |
+| `npm run autostart status` | is automatic start on? |
+| `npm run autostart enable` | start at login and after a crash (macOS LaunchAgent) |
+| `npm run autostart disable` | remove it and stop |
 | `npm test` | unit and integration tests |
 | `npm run e2e` | browser test in Google Chrome (simulated WhatsApp) |
 
-The background process does not restart itself after a reboot.
+Automatic start is off until you enable it. `npm run autostart print` shows the file it would write.
 
 | Variable | Default | |
 |---|---|---|
@@ -51,4 +54,4 @@ The background process does not restart itself after a reboot.
 4. Add destinations, preview the message, queue it.
 5. Publishing starts **stopped**. Release the emergency stop when you are ready.
 
-Documents: [architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [database and backup](docs/DATABASE.md) · [limitations](docs/LIMITATIONS.md) · [test report](docs/TEST-REPORT.md) · [screenshots](docs/screenshots)
+Documents: [architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [database and backup](docs/DATABASE.md) · [limitations](docs/LIMITATIONS.md) · [acceptance report](docs/ACCEPTANCE.md) · [first test report](docs/TEST-REPORT.md) · [screenshots](docs/screenshots)
