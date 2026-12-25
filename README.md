@@ -34,5 +34,6 @@ messages, reactions, read receipts, joins or settings changes. Senders may see
 
 **Limits:** video and audio are recorded as metadata only. Channel support in
 Baileys is less mature than groups; posts are both pushed live and fetched
-every few minutes (the `via` field says which path delivered a post). Channel
+every few minutes (the stored `via` column says which path delivered a post). The
+fetch uses its own query because `newsletterFetchMessages` was never answered. Channel
 deletions are not tracked.

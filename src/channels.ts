@@ -11,6 +11,19 @@ interface Node {
   content?: unknown;
 }
 
+/**
+ * Read-only query for a channel's recent posts, in the form whatsmeow uses.
+ * Baileys 7.3.0 newsletterFetchMessages addresses the channel itself and was
+ * never answered in live testing.
+ */
+export function recentPostsQuery(jid: string, count: number, id: string) {
+  return {
+    tag: "iq",
+    attrs: { id, type: "get", xmlns: "newsletter", to: "s.whatsapp.net" },
+    content: [{ tag: "messages", attrs: { type: "jid", jid, count: String(count) } }],
+  };
+}
+
 /** Walk a newsletter `message_updates` reply and return raw posts. */
 export function postsFromReply(reply: unknown, jid: string, decode: (bytes: Buffer) => Record<string, unknown>): WAMessageLike[] {
   const out: WAMessageLike[] = [];

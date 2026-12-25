@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { postsFromReply } from "./channels.js";
+import { postsFromReply, recentPostsQuery } from "./channels.js";
 import { createCollector } from "./collector.js";
 import { addSource, loadConfig, paths, type SourceType } from "./config.js";
 import { connect, isPaired } from "./connection.js";
@@ -94,8 +94,9 @@ async function run(): Promise<void> {
       const fetchPosts = async (jid: string): Promise<void> => {
         try {
           const { proto } = await import("baileys");
-          const reply: unknown = await sock.newsletterFetchMessages(jid, 20, 0, 0);
+          const reply: unknown = await sock.query(recentPostsQuery(jid, 20, sock.generateMessageTag()), 30_000);
           const posts = postsFromReply(reply, jid, (bytes) => proto.Message.decode(bytes) as unknown as Record<string, unknown>);
+          channelError = null;
           logger.info("channel_fetch", { posts: posts.length });
           posts.forEach((post) => collector.handle(post, "fetch"));
         } catch (error) {
