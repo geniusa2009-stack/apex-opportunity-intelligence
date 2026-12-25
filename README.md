@@ -1,39 +1,54 @@
-# apex-whatsapp-collector
+# APEX Opportunity Intelligence
 
-Local, collection-only WhatsApp ingestion for allowlisted channels, groups and
-approved senders. Built on apex-whatsapp-bridge and Baileys 7.3.0. No sending,
-no AI, no external services besides WhatsApp.
+A local platform that collects opportunities from WhatsApp sources you authorize, extracts and de-duplicates them, puts them through review, and publishes approved ones to destinations you allow. Arabic (RTL) and English.
 
-> Baileys is an unofficial client. WhatsApp may restrict numbers that use it.
-> Use a dedicated number.
+It is an independent copy of `apex-whatsapp-collector` with its own Git history, database, sessions, logs and port. It never reads or writes that project's WhatsApp session.
+
+> WhatsApp has no official API for a personal account to read groups or channels. This uses [Baileys](https://github.com/WhiskeySockets/Baileys), an unofficial client. Using it can get a number restricted or banned. See [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+
+## Setup
+
+Needs Node 22.13 or later.
 
 ```bash
-npm ci && npm run build
-npm run pair                                   # scan the QR
-npm run add -- channel https://whatsapp.com/channel/XXXX
-npm run add -- group "name"                    # then send the shown code in the group
-npm run add -- dm 2010XXXXXXXX "name"
-npm start        # background
-npm run status
-npm run logs
-npm run export   # messages.json + messages.jsonl
-npm stop
-npm run install-agent     # optional: start at login
+npm ci
+npm run build
+npm start
 ```
 
-`add channel|group` needs the collector stopped (one connection only).
+Open http://127.0.0.1:4817, set an administrator password, then **WhatsApp Accounts → Add account** and scan the QR code from your phone (Linked devices → Link a device). Link a new device; do not move the old collector's session.
 
-Data is in `~/.apex-whatsapp-collector/` (auth, data/collector.db, media,
-exports, logs, config.json), outside Git. `config.json` also accepts
-`maxMediaMB` (default 16) and `channelPollMinutes` (default 5).
+## Commands
 
-**What is sent to WhatsApp:** only protocol traffic (login, keys, delivery and
-retry receipts, channel live-updates subscription and history fetch). No
-messages, reactions, read receipts, joins or settings changes. Senders may see
-"delivered" ticks for messages the linked account receives.
+| Command | Does |
+|---|---|
+| `npm start` | start in the background |
+| `npm stop` | stop |
+| `npm restart` | restart |
+| `npm run status` | pid, memory, CPU, data folder |
+| `npm run logs` | last 40 log lines |
+| `npm run backup` | copy the database to `backups/` |
+| `npm run restore -- <file>` | restore (server stopped) |
+| `npm run import -- <messages.json>` | read a Phase 1 collector export (server stopped) |
+| `npm run reset-password` | clear the administrator password |
+| `npm test` | unit and integration tests |
+| `npm run e2e` | browser test in Google Chrome (simulated WhatsApp) |
 
-**Limits:** video and audio are recorded as metadata only. Channel support in
-Baileys is less mature than groups; posts are both pushed live and fetched
-every few minutes (the stored `via` column says which path delivered a post). The
-fetch uses its own query because `newsletterFetchMessages` was never answered. Channel
-deletions are not tracked.
+The background process does not restart itself after a reboot.
+
+| Variable | Default | |
+|---|---|---|
+| `APEX_HOME` | `~/.apex-opportunity-intelligence` | data folder |
+| `APEX_PORT` | `4817` | listens on 127.0.0.1 only |
+| `APEX_PROVIDER=fake` | | simulated WhatsApp, for testing |
+| `APEX_KEY_FILE` | | keep the encryption key in a file, not the Keychain |
+
+## Using it
+
+1. Add an account and give it a role: collect, publish, or both.
+2. Add sources: a group the account is in, a channel link, or a phone number whose chat you want collected. Adding one sends it nothing.
+3. Review what was extracted, correct it, approve or reject.
+4. Add destinations, preview the message, queue it.
+5. Publishing starts **stopped**. Release the emergency stop when you are ready.
+
+Documents: [architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [database and backup](docs/DATABASE.md) · [limitations](docs/LIMITATIONS.md) · [test report](docs/TEST-REPORT.md) · [screenshots](docs/screenshots)

@@ -2,7 +2,14 @@
  * Baileys message -> collected record. The allowlist is checked BEFORE any
  * content is read. Text is preserved exactly; sender identity is not stored.
  */
-import type { Source } from "./config.js";
+export type SourceType = "channel" | "group" | "dm";
+
+export interface Source {
+  type: SourceType;
+  /** channel: …@newsletter, group: …@g.us, dm: phone digits */
+  id: string;
+  name: string;
+}
 
 type LongLike = number | string | bigint | { toNumber(): number } | null | undefined;
 

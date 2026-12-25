@@ -1,7 +1,7 @@
 {
-  "name": "apex-whatsapp-collector",
+  "name": "apex-opportunity-intelligence",
   "version": "0.1.0",
-  "description": "Local, receive-only WhatsApp collector for allowlisted channels, groups and senders.",
+  "description": "Local APEX platform for collecting, reviewing and publishing opportunities over WhatsApp.",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -13,25 +13,30 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "npm run build && node --disable-warning=ExperimentalWarning --test --test-reporter=spec dist/test/*.test.js",
-    "pair": "node --disable-warning=ExperimentalWarning dist/src/main.js pair",
-    "add": "node --disable-warning=ExperimentalWarning dist/src/main.js add",
+    "e2e": "npm run build && node --disable-warning=ExperimentalWarning dist/test/e2e.js",
     "start": "node --disable-warning=ExperimentalWarning dist/src/main.js start",
     "stop": "node --disable-warning=ExperimentalWarning dist/src/main.js stop",
+    "restart": "node --disable-warning=ExperimentalWarning dist/src/main.js restart",
     "status": "node --disable-warning=ExperimentalWarning dist/src/main.js status",
     "logs": "node --disable-warning=ExperimentalWarning dist/src/main.js logs",
-    "export": "node --disable-warning=ExperimentalWarning dist/src/main.js export",
-    "install-agent": "node --disable-warning=ExperimentalWarning dist/src/main.js install-agent",
-    "uninstall-agent": "node --disable-warning=ExperimentalWarning dist/src/main.js uninstall-agent"
+    "backup": "node --disable-warning=ExperimentalWarning dist/src/main.js backup",
+    "restore": "node --disable-warning=ExperimentalWarning dist/src/main.js restore",
+    "import": "node --disable-warning=ExperimentalWarning dist/src/main.js import",
+    "reset-password": "node --disable-warning=ExperimentalWarning dist/src/main.js reset-password"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "baileys": "7.3.0",
+    "qrcode": "1.5.4",
     "qrcode-terminal": "0.12.0"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "@types/node": "22.20.5",
+    "@types/qrcode": "1.5.5",
     "@types/qrcode-terminal": "0.12.2",
     "eslint": "9.39.5",
+    "playwright-core": "1.66.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.71.1"
   }

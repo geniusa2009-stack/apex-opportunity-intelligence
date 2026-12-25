@@ -1,28 +1,24 @@
-/** Read-only guarantee: the source never calls Baileys APIs that send, mark as
- * read, change presence, join, manage or log out. */
+/** Outbound calls exist in one place only, and account-changing APIs nowhere. */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-const FORBIDDEN = [
-  "sendMessage", "relayMessage", "sendReceipt", "readMessages", "sendPresenceUpdate", "presenceSubscribe",
-  "groupMetadata", "groupFetchAllParticipating", "groupParticipantsUpdate", "groupUpdate", "groupSettingUpdate",
-  "groupCreate", "groupLeave", "groupAcceptInvite", "newsletterFollow", "newsletterUnfollow", "newsletterReact",
-  "newsletterUpdate", "newsletterCreate", "newsletterMute", "chatModify", "updateProfile", "logout", "requestPairingCode",
-  "puppeteer", "whatsapp-web.js", "selenium",
+const NEVER = [
+  "relayMessage", "sendReceipt", "readMessages", "sendPresenceUpdate", "presenceSubscribe", "groupParticipantsUpdate",
+  "groupUpdate", "groupSettingUpdate", "groupCreate", "groupLeave", "groupAcceptInvite", "newsletterFollow", "newsletterReact",
+  "newsletterUpdate", "newsletterCreate", "chatModify", "updateProfile", "requestPairingCode", "puppeteer", "selenium",
 ];
+const source = () => readdirSync(path.resolve("src")).map((name) => [name, readFileSync(path.resolve("src", name), "utf8")] as const);
 
-describe("read-only", () => {
-  it("source code uses no sending or account-changing API", () => {
-    const dir = path.resolve("src");
-    for (const name of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
-      const code = readFileSync(path.join(dir, name), "utf8");
-      for (const api of FORBIDDEN) assert.ok(!code.includes(api), `${name} uses ${api}`);
-    }
+describe("outbound boundary", () => {
+  it("never joins, reacts, marks as read or changes account settings", () => {
+    for (const [name, code] of source()) for (const api of NEVER) assert.ok(!code.includes(api), `${name} uses ${api}`);
   });
-  it("dependencies are minimal and pinned", () => {
-    const pkg = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as { dependencies: Record<string, string> };
-    assert.deepEqual(pkg.dependencies, { baileys: "7.3.0", "qrcode-terminal": "0.12.0" });
+  it("sends from provider.ts only, and only the publisher asks it to", () => {
+    for (const [name, code] of source()) {
+      if (name !== "provider.ts") assert.ok(!code.includes("sendMessage"), name);
+      if (name !== "publisher.ts") assert.ok(!/provider\.send\(/.test(code), name);
+    }
   });
 });

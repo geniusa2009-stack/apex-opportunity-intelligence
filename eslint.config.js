@@ -4,6 +4,10 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   { ignores: ["dist/**", "node_modules/**", "coverage/**"] },
   js.configs.recommended,
+  {
+    files: ["public/**/*.js"],
+    languageOptions: { globals: Object.fromEntries(["window", "document", "localStorage", "location", "fetch", "confirm", "setTimeout", "clearTimeout", "EventSource", "FormData", "URLSearchParams", "h"].map((n) => [n, "readonly"])) },
+  },
   ...tseslint.configs.recommended,
   {
     files: ["**/*.ts"],
