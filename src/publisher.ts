@@ -53,6 +53,8 @@ export class Publisher {
 
   preview(opportunityId: number, lang: "ar" | "en"): string {
     const settings = getSettings(this.db);
+    const draft = lang === "ar" ? this.db.get("SELECT body FROM drafts WHERE opportunity_id=?", opportunityId) : undefined;
+    if (draft) return String(draft.body);
     return render(lang === "en" ? settings.templateEn : settings.templateAr, this.opportunities.get(opportunityId), lang);
   }
 
@@ -76,7 +78,8 @@ export class Publisher {
     const when = input.scheduledAt ? new Date(input.scheduledAt) : new Date();
     if (Number.isNaN(when.getTime())) throw new Error("invalid schedule time");
     const message = this.db.get("SELECT media_path, media_mime, media_status FROM messages WHERE id=?", opportunity.messageRef);
-    const image = input.image !== false && message?.media_status === "stored" && String(message.media_mime).startsWith("image/") ? String(message.media_path) : null;
+    const poster = this.db.get("SELECT path FROM posters WHERE opportunity_id=?", input.opportunityId);
+    const image = input.image !== false && poster ? String(poster.path) : input.image !== false && message?.media_status === "stored" && String(message.media_mime).startsWith("image/") ? String(message.media_path) : null;
     const results: Array<{ destinationId: number; jobId?: number; error?: string }> = [];
     for (const id of input.destinationIds) {
       try {

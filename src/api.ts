@@ -11,7 +11,9 @@ import { now } from "./db.js";
 import { CATEGORIES, extract } from "./extract.js";
 import { fakes } from "./fake.js";
 import { STATES, type State } from "./opportunities.js";
-import { getSettings, getAiKey, setAiKey, updateSettings } from "./settings.js";
+import { chat } from "./cloudflare.js";
+import { getSettings, getAiKey, getSecret, setAiKey, setSecret, updateSettings } from "./settings.js";
+import { backgroundPrompt } from "./studio.js";
 
 type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Handler = (ctx: { params: number[]; query: URLSearchParams; body: Body }) => unknown;
@@ -31,7 +33,7 @@ function folderSize(dir: string): number {
 }
 
 export function createApi(app: App) {
-  const { db, accounts, opportunities, publisher, rules } = app;
+  const { db, accounts, opportunities, publisher, rules, creative } = app;
   const changed = (topic: string) => void app.bus.emit("changed", topic);
   const n = (sql: string, ...args: string[]) => Number(db.get(sql, ...args)?.n ?? 0);
   const counter = (name: string) => Number(db.get("SELECT n FROM counters WHERE name=?", name)?.n ?? 0);
@@ -347,6 +349,42 @@ export function createApi(app: App) {
     return { milliseconds: Date.now() - started, title: out.title, deadline: out.deadline, category: out.category };
   });
 
+  on("GET", "/api/studio", () => ({
+    ...creative.status(),
+    items: opportunities.list({ limit: 100 }).map((o) => ({ id: o.id, title: o.title, state: o.state, poster: Boolean(creative.posterFile(o.id)), draft: creative.draft(o.id) })),
+  }));
+  on("POST", "/api/studio/:id/generate", ({ params, body }) => {
+    const kind = body.kind === "write" ? "write" : "poster";
+    if (kind === "write" && !creative.configured()) throw new Error("connect Cloudflare first");
+    creative.enqueue(kind, params[0]!);
+    void creative.tick();
+    return { queued: true };
+  });
+  on("POST", "/api/studio/:id/draft", ({ params, body }) => (creative.saveDraft(params[0]!, String(body.body ?? "")), db.audit("admin", "draft.saved", `#${params[0]}`), { ok: true }));
+  on("GET", "/api/studio/:id/prompt", ({ params }) => ({ prompt: backgroundPrompt(opportunities.get(params[0]!)) + " Portrait 4:5." }));
+  on("POST", "/api/studio/:id/upload", async ({ params, body }) => {
+    await creative.store(params[0]!, Buffer.from(String(body.data ?? ""), "base64"), "uploaded");
+    db.audit("admin", "poster.uploaded", `#${params[0]}`);
+    return { ok: true };
+  });
+  on("POST", "/api/studio/jobs/:id/retry", ({ params }) => (creative.retry(params[0]!), { ok: true }));
+  on("POST", "/api/studio/cloudflare", async ({ body }) => {
+    const s = getSettings(db);
+    const token = text(body.token, 200) || getSecret(db, app.vault, "cfToken");
+    const accountId = text(body.accountId, 40) || s.cfAccountId;
+    await chat({ accountId, token, api: process.env.APEX_CF_API }, s.cfTextModel, "Reply with OK.", "ping");
+    updateSettings(db, { cfAccountId: accountId });
+    setSecret(db, app.vault, "cfToken", token);
+    db.audit("admin", "cloudflare.connected");
+    return { ok: true };
+  });
+  on("DELETE", "/api/studio/cloudflare", () => {
+    setSecret(db, app.vault, "cfToken", "");
+    updateSettings(db, { cfAccountId: "", ...(getSettings(db).aiProvider === "cloudflare" ? { aiProvider: "none" } : {}) });
+    db.audit("admin", "cloudflare.disconnected");
+    return { ok: true };
+  });
+
   if (app.simulated) {
     on("POST", "/api/test/message", ({ body }) => {
       const handle = fakes.get(accounts.row(Number(body.accountId)).auth_ns);
@@ -363,6 +401,7 @@ export function createApi(app: App) {
       }
       return undefined;
     },
+    poster: (id: number) => creative.posterFile(id),
     media(messageRef: number): Row | undefined {
       return db.get("SELECT media_path, media_mime, media_name FROM messages WHERE id=? AND media_status='stored'", messageRef);
     },

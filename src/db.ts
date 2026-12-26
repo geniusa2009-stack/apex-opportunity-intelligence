@@ -79,6 +79,10 @@ CREATE INDEX IF NOT EXISTS messages_source ON messages (source_id);
 CREATE INDEX IF NOT EXISTS opportunities_message ON opportunities (message_ref);
 CREATE INDEX IF NOT EXISTS jobs_due ON jobs (status, scheduled_at);
 CREATE INDEX IF NOT EXISTS audit_action ON audit (action, ts);
+CREATE TABLE IF NOT EXISTS ai_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, opportunity_id INTEGER NOT NULL, status TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, run_after TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, finished_at TEXT);
+CREATE TABLE IF NOT EXISTS drafts (opportunity_id INTEGER PRIMARY KEY, body TEXT NOT NULL, warnings TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS posters (opportunity_id INTEGER PRIMARY KEY, path TEXT NOT NULL, origin TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, n INTEGER NOT NULL);
 `;
 

@@ -55,20 +55,20 @@ export function createServer(app: App, port: number): http.Server {
     return token ? db.get<{ csrf: string }>("SELECT csrf FROM web_sessions WHERE token_hash=? AND expires>?", hashToken(token), Date.now()) : undefined;
   };
 
-  const login = (res: http.ServerResponse) => {
+  const login = (res: http.ServerResponse, secure: boolean) => {
     const token = randomBytes(32).toString("hex");
     const csrf = randomBytes(24).toString("hex");
     db.run("DELETE FROM web_sessions WHERE expires<?", Date.now());
     db.run("INSERT INTO web_sessions VALUES (?,?,?)", hashToken(token), csrf, Date.now() + SESSION_MS);
-    send(res, 200, { csrf }, { "set-cookie": `apex_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}` });
+    send(res, 200, { csrf }, { "set-cookie": `apex_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${secure ? "; Secure" : ""}` });
   };
 
-  const readBody = async (req: http.IncomingMessage): Promise<Record<string, unknown>> => {
+  const readBody = async (req: http.IncomingMessage, limit = 200_000): Promise<Record<string, unknown>> => {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 200_000) throw new Error("request too large");
+      if (size > limit) throw new Error("request too large");
       chunks.push(chunk);
     }
     const raw = Buffer.concat(chunks).toString("utf8");
@@ -80,8 +80,11 @@ export function createServer(app: App, port: number): http.Server {
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     // Host check stops DNS rebinding; Origin check stops other sites.
     const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
-    if (!hosts.includes(req.headers.host ?? "")) return send(res, 421, { error: "wrong host" });
-    if (req.headers.origin && !hosts.some((h) => req.headers.origin === `http://${h}`)) return send(res, 403, { error: "cross-origin request" });
+    // APEX_PUBLIC_HOST is the HTTPS name of a reverse proxy on the same machine
+    const remote = process.env.APEX_PUBLIC_HOST;
+    if (!hosts.includes(req.headers.host ?? "") && !(remote && req.headers.host === remote)) return send(res, 421, { error: "wrong host" });
+    const origins = [...hosts.map((h) => `http://${h}`), ...(remote ? [`https://${remote}`] : [])];
+    if (req.headers.origin && !origins.includes(req.headers.origin)) return send(res, 403, { error: "cross-origin request" });
     const url = new URL(req.url ?? "/", "http://localhost");
     const method = req.method ?? "GET";
 
@@ -106,7 +109,7 @@ export function createServer(app: App, port: number): http.Server {
       const salt = randomBytes(16);
       db.run("INSERT INTO admin VALUES (1,?,?)", salt.toString("hex"), (await derive(password, salt, 64)).toString("hex"));
       db.audit("admin", "setup");
-      return login(res);
+      return login(res, req.headers.host === remote);
     }
     if (url.pathname === "/api/login" && method === "POST") {
       while (failures.length && failures[0]! < Date.now() - 300_000) failures.shift();
@@ -119,7 +122,7 @@ export function createServer(app: App, port: number): http.Server {
         return send(res, 401, { error: "wrong password" });
       }
       db.audit("admin", "login");
-      return login(res);
+      return login(res, req.headers.host === remote);
     }
     if (!current) return send(res, 401, { error: "sign in required" });
     if (method !== "GET" && req.headers["x-csrf"] !== current.csrf) return send(res, 403, { error: "invalid CSRF token" });
@@ -151,9 +154,17 @@ export function createServer(app: App, port: number): http.Server {
       createReadStream(file).pipe(res);
       return;
     }
+    const poster = /^\/poster\/(\d+)$/.exec(url.pathname);
+    if (poster) {
+      const file = api.poster(Number(poster[1]));
+      if (!file || !existsSync(file)) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { ...HEADERS, "content-type": file.endsWith(".png") ? "image/png" : "image/jpeg" });
+      createReadStream(file).pipe(res);
+      return;
+    }
     const route = api.match(method, url.pathname);
     if (!route) return send(res, 404, { error: "not found" });
-    const body = method === "GET" ? {} : await readBody(req);
+    const body = method === "GET" ? {} : await readBody(req, url.pathname.endsWith("/upload") ? 7_200_000 : 200_000);
     send(res, 200, await route.handler({ params: route.params, query: url.searchParams, body }));
   }
 

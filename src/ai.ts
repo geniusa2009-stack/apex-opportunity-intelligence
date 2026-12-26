@@ -3,10 +3,11 @@
  * original text: links must appear verbatim, and a deadline or organisation
  * needs a quote that exists in the message. Anything else is dropped.
  */
+import { chat } from "./cloudflare.js";
 import { CATEGORIES, parseDate, type Extracted } from "./extract.js";
 
 export interface AiConfig {
-  provider: "none" | "anthropic" | "openai";
+  provider: "none" | "anthropic" | "openai" | "cloudflare";
   model: string;
   /** OpenAI-compatible endpoints only (e.g. a local Ollama) */
   baseUrl: string;
@@ -40,6 +41,10 @@ const SYSTEM =
   "organization, ages, eligibility, funding, fees and deadlineQuote must be copied character for character from the post. Write title and summary in the post's language.";
 
 async function ask(config: AiConfig, system: string, schema: object, text: string): Promise<string> {
+  if (config.provider === "cloudflare") {
+    // apiKey holds the token and baseUrl the account ID for this provider
+    return chat({ accountId: config.baseUrl, token: config.apiKey }, config.model, `${system} Reply with only JSON matching: ${JSON.stringify(schema)}`, text);
+  }
   if (config.provider === "anthropic") {
     // never fall back to credentials found in the environment: paid use needs a key saved here
     if (!config.apiKey) throw new Error("no API key saved in Settings");

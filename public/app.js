@@ -1,6 +1,6 @@
 "use strict";
 let lang = localStorage.getItem("apex-oi-lang") || "ar";
-const EN = { new: "New", processing: "Processing", needs_verification: "Needs verification", ready_for_review: "Ready for review", approved: "Approved", scheduled: "Scheduled", published: "Published", rejected: "Rejected", archived: "Archived", awaiting_qr: "Waiting for scan", not_opportunity: "Not an opportunity", fully_funded: "Fully funded", partially_funded: "Partially funded", dm: "Private chat" };
+const EN = { new: "New", processing: "Processing", needs_verification: "Needs verification", ready_for_review: "Ready for review", approved: "Approved", scheduled: "Scheduled", published: "Published", rejected: "Rejected", archived: "Archived", awaiting_qr: "Waiting for scan", not_opportunity: "Not an opportunity", running: "Running", fully_funded: "Fully funded", partially_funded: "Partially funded", dm: "Private chat" };
 const t = (s) => (lang === "ar" ? window.AR[s] : EN[s]) || s;
 let csrf = null, meta = { states: [], categories: [], simulated: false }, events = null;
 const root = document.getElementById("root");
@@ -305,7 +305,7 @@ pages.publishing = async () => {
     },
       field("Opportunity", opportunity, "wide"), field("Language", previewLang), field("Schedule (optional)", input("scheduledAt", { type: "datetime-local" })),
       h("div", { class: "row wide" }, picks.length ? picks : empty()), field("Message preview", bodyBox, "wide"), h("div", { class: "wide" }, picture),
-      check("Attach original image", input("image", { type: "checkbox", checked: true })), submit("Review and publish"))),
+      check("Attach image (studio poster if made)", input("image", { type: "checkbox", checked: true })), submit("Review and publish"))),
     card("Queue and results", table(["Opportunity", "Destination", "Account", "Scheduled", "Status", "Attempts", "Actions"], jobs.map((j) => [
       h("div", { class: "clip", dir: "auto" }, j.title || "#" + j.opportunityId), j.destination || "—", j.account || "—", fmt(j.scheduledAt),
       h("div", null, pill(j.status), j.error && h("div", { class: "muted" }, j.error)), j.attempts,
@@ -323,6 +323,47 @@ pages.publishing = async () => {
         h("div", { class: "row" }, btn(d.enabled ? "Disable" : "Enable", async () => { await api(`/api/destinations/${d.id}`, "PATCH", { enabled: !d.enabled }); render(); }),
           d.type === "contact" && !d.optedOut && btn("Mark opted out", async () => { await api(`/api/destinations/${d.id}`, "PATCH", { optedOut: true }); render(); }),
           btn("Remove", async () => { if (confirm(t("Remove this destination?"))) { await api(`/api/destinations/${d.id}`, "DELETE"); render(); } }, "danger"))]))),
+  ];
+};
+
+pages.studio = async () => {
+  const [s, settings] = await Promise.all([api("/api/studio"), api("/api/settings")]);
+  const generate = (id, kind) => async () => { await api(`/api/studio/${id}/generate`, "POST", { kind }); toast(t("Queued")); render(); };
+  const upload = (id) => input("file", { type: "file", accept: "image/png,image/jpeg", onchange: guard(async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1048576) throw new Error(t("Use a PNG or JPEG image up to 5 MB"));
+    const data = await new Promise((done) => { const r = new window.FileReader(); r.onload = () => done(String(r.result).split(",")[1]); r.readAsDataURL(file); });
+    await api(`/api/studio/${id}/upload`, "POST", { data });
+    render();
+  }) });
+  return [
+    card("Cloudflare Workers AI (free plan)",
+      h("p", null, pill(s.connected ? "connected" : "disabled", t(s.connected ? "Connected" : "Not connected")), " ",
+        s.pausedUntil && pill("paused", `${t("Free allowance used up; resumes")} ${fmt(s.pausedUntil)}`)),
+      h("p", { class: "muted" }, `${t("Today")}: ${s.today.write} ${t("texts")} · ${s.today.poster} ${t("images")}`),
+      form(async (v) => { await api("/api/studio/cloudflare", "POST", v); toast(t("Connected")); render(); },
+        field("Account ID", input("accountId", { dir: "ltr", value: settings.cfAccountId })), field("API token", input("token", { type: "password", autocomplete: "off", dir: "ltr" })), submit("Test and save")),
+      s.connected && h("div", { class: "row" }, btn("Disconnect", async () => { await api("/api/studio/cloudflare", "DELETE"); render(); }, "danger"))),
+    card("ChatGPT Images",
+      h("p", null, pill("warn", t("Automatic generation is not available"))),
+      h("p", { class: "muted" }, t("OpenAI does not offer image generation to other apps through a ChatGPT subscription. Copy the prompt, create the image in ChatGPT yourself, then upload it here."))),
+    card("Brand voice", form(async (v, el) => { await api("/api/settings", "PATCH", { brandVoice: v.brandVoice, autoPrepare: el.elements.autoPrepare.checked }); toast(t("Saved")); render(); },
+      field("Writing instructions", h("textarea", { name: "brandVoice", rows: 5, value: settings.brandVoice, dir: "auto" }), "wide"),
+      check("Prepare a post and image for every new opportunity", input("autoPrepare", { type: "checkbox", checked: settings.autoPrepare })), submit("Save"))),
+    ...s.items.map((o) => card(null,
+      h("h2", { dir: "auto" }, `#${o.id} ${o.title.slice(0, 90)}`),
+      h("div", { class: "row" }, pill(o.state),
+        btn("Write with AI", generate(o.id, "write")), btn("Create image", generate(o.id, "poster")),
+        btn("Copy image prompt", async () => { await window.navigator.clipboard.writeText((await api(`/api/studio/${o.id}/prompt`)).prompt); toast(t("Copied")); }),
+        h("label", { class: "check" }, t("Replace image"), upload(o.id))),
+      o.poster && h("div", null, h("img", { class: "preview", src: `/poster/${o.id}?v=${Date.now()}`, alt: "" }), h("p", null, h("a", { href: `/poster/${o.id}`, download: `apex-${o.id}.png` }, t("Download")))),
+      o.draft && form(async (v) => { await api(`/api/studio/${o.id}/draft`, "POST", { body: v.body }); toast(t("Saved")); render(); },
+        o.draft.warnings.length > 0 && h("p", { class: "wide" }, h("span", { class: "pill bad" }, `${t("Not found in the source, check before publishing")}: ${o.draft.warnings.join(" · ")}`)),
+        field("AI draft", h("textarea", { name: "body", rows: 10, value: o.draft.body, dir: "auto" }), "wide"), submit("Save")))),
+    card("AI queue", table(["Type", "Opportunity", "Status", "Attempts", "Actions"], s.jobs.map((j) => [
+      t(j.kind === "write" ? "Text" : "Image"), "#" + j.opportunityId, h("div", null, pill(j.status, j.status === "done" ? t("Completed") : undefined), j.error && h("div", { class: "muted" }, j.error)), j.attempts,
+      j.status === "failed" && btn("Retry", async () => { await api(`/api/studio/jobs/${j.id}/retry`, "POST"); render(); })]))),
   ];
 };
 
@@ -404,7 +445,7 @@ pages.settings = async () => {
       num("minIntervalSeconds", "Seconds between messages"), num("maxPerHour", "Max per hour"), num("maxPerDay", "Max per day"), submit("Save"))),
     card("Collection", form(save(["maxMediaMB", "channelPollMinutes"]), num("maxMediaMB", "Max media size (MB)"), num("channelPollMinutes", "Channel check (minutes)"), submit("Save"))),
     card("AI extraction", form(save(),
-      field("Provider", select("aiProvider", [["none", t("Rules only")], ["anthropic", "Anthropic (Claude)"], ["openai", "OpenAI-compatible / Ollama"]], s.aiProvider)),
+      field("Provider", select("aiProvider", [["none", t("Rules only")], ["anthropic", "Anthropic (Claude)"], ["openai", "OpenAI-compatible / Ollama"], ["cloudflare", "Cloudflare Workers AI"]], s.aiProvider)),
       field("Model", input("aiModel", { value: s.aiModel, dir: "ltr" })), field("Base URL", input("aiBaseUrl", { value: s.aiBaseUrl, dir: "ltr" })),
       field("API key", input("aiKey", { type: "password", autocomplete: "off", dir: "ltr" })), submit("Save")),
       h("p", { class: "muted" }, t("Message text is sent to the provider you choose."), " ", s.aiKeySet ? t("A key is saved. Leave empty to keep it.") : ""),
@@ -417,11 +458,11 @@ pages.settings = async () => {
 const NAV = [
   [null, [["command", "Command Center"]]],
   ["Collect", [["accounts", "WhatsApp Accounts"], ["sources", "Collection Sources"], ["groups", "Groups and Channels"], ["contacts", "Contacts"]]],
-  ["Intelligence", [["intelligence", "Opportunity Intelligence"], ["library", "Opportunity Library"], ["review", "Review Center"]]],
+  ["Intelligence", [["intelligence", "Opportunity Intelligence"], ["library", "Opportunity Library"], ["review", "Review Center"], ["studio", "Creative Studio"]]],
   ["Distribute", [["publishing", "Publishing Center"], ["rules", "Automation Rules"]]],
   ["Operate", [["audit", "Activity and Audit Logs"], ["health", "System Health"], ["settings", "Settings"]]],
 ];
-const LIVE = { command: ["accounts", "messages", "opportunities", "publishing", "sources"], accounts: ["accounts"], sources: ["sources", "messages"], intelligence: ["messages", "opportunities"], library: ["opportunities"], review: ["opportunities"], publishing: ["publishing"] };
+const LIVE = { command: ["accounts", "messages", "opportunities", "publishing", "sources"], accounts: ["accounts"], sources: ["sources", "messages"], intelligence: ["messages", "opportunities"], library: ["opportunities"], review: ["opportunities"], publishing: ["publishing"], studio: ["creative", "opportunities"] };
 const current = () => (pages[location.hash.slice(2)] ? location.hash.slice(2) : "command");
 let dialog = null, sequence = 0;
 

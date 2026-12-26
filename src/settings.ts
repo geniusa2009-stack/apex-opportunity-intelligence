@@ -16,11 +16,21 @@ export interface Settings {
   aiBaseUrl: string;
   templateAr: string;
   templateEn: string;
+  zeroCost: boolean;
+  autoPrepare: boolean;
+  brandVoice: string;
+  cfAccountId: string;
+  cfTextModel: string;
 }
 
 export const DEFAULTS: Settings = {
   // nothing can be published until the administrator releases the stop
   emergencyStop: true,
+  zeroCost: true,
+  autoPrepare: false,
+  brandVoice: "Egyptian Arabic for students and youth. Warm, funny, confident. Open with a hook (often يا جيكس), mix Arabic with English terms naturally, a few emojis, explain why the opportunity matters, then the facts, the deadline, the official link, and sign: APEX | Your Potential. Our Mission.",
+  cfAccountId: "",
+  cfTextModel: "@cf/google/gemma-4-26b-a4b-it",
   manualApproval: true,
   autoPublish: false,
   minIntervalSeconds: 45,
@@ -48,7 +58,10 @@ export function updateSettings(db: Db, patch: Record<string, unknown>): Settings
     const bounds = BOUNDS[key as keyof Settings];
     next[key] = bounds ? Math.min(bounds[1], Math.max(bounds[0], Math.round(value as number))) : value;
   }
-  if (!["none", "anthropic", "openai"].includes(next.aiProvider as string)) throw new Error("invalid AI provider");
+  if (!["none", "anthropic", "openai", "cloudflare"].includes(next.aiProvider as string)) throw new Error("invalid AI provider");
+  if (next.zeroCost && (next.aiProvider === "anthropic" || (next.aiProvider === "openai" && !/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(String(next.aiBaseUrl))))) {
+    throw new Error("Zero-cost mode allows only rules, Cloudflare's free plan or a model on this server");
+  }
   db.setSetting("settings", next);
   return next as unknown as Settings;
 }
@@ -57,5 +70,11 @@ export function getAiKey(db: Db, vault: Vault): string {
   const sealed = db.setting<string>("aiKey", "");
   return sealed ? vault.open(Buffer.from(sealed, "base64")) : "";
 }
+
+export function getSecret(db: Db, vault: Vault, name: string): string {
+  const sealed = db.setting<string>(name, "");
+  return sealed ? vault.open(Buffer.from(sealed, "base64")) : "";
+}
+export const setSecret = (db: Db, vault: Vault, name: string, value: string): void => db.setSetting(name, value ? vault.seal(value).toString("base64") : "");
 
 export const setAiKey = (db: Db, vault: Vault, key: string): void => db.setSetting("aiKey", key ? vault.seal(key).toString("base64") : "");

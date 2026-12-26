@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 import { Accounts } from "./accounts.js";
+import { Creative } from "./creative.js";
 import { Db, now, paths, type Paths, type Row } from "./db.js";
 import { fakeProvider } from "./fake.js";
 import { createIngest, language } from "./ingest.js";
@@ -14,7 +15,7 @@ import { baileysProvider } from "./provider.js";
 import { Publisher } from "./publisher.js";
 import { Rules } from "./rules.js";
 import { openVault, type Vault } from "./secrets.js";
-import { getAiKey, getSettings } from "./settings.js";
+import { getAiKey, getSecret, getSettings } from "./settings.js";
 
 export interface App {
   paths: Paths;
@@ -28,6 +29,7 @@ export interface App {
   opportunities: Opportunities;
   publisher: Publisher;
   rules: Rules;
+  creative: Creative;
   start(): Promise<void>;
   stop(): void;
 }
@@ -94,16 +96,24 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
     logger,
     ai: () => {
       const s = getSettings(db);
-      return { provider: s.aiProvider, model: s.aiModel, baseUrl: s.aiBaseUrl, apiKey: getAiKey(db, vault) };
+      return s.aiProvider === "cloudflare"
+        ? { provider: s.aiProvider, model: s.cfTextModel, baseUrl: s.cfAccountId, apiKey: getSecret(db, vault, "cfToken") }
+        : { provider: s.aiProvider, model: s.aiModel, baseUrl: s.aiBaseUrl, apiKey: getAiKey(db, vault) };
     },
     onCreated: (id) => {
       try {
         rules.apply(id);
+        if (getSettings(db).autoPrepare) {
+          creative.enqueue("write", id);
+          creative.enqueue("poster", id);
+        }
       } catch (error) {
         logger.error("rule_failed", { error });
       }
     },
   });
+  const creative: Creative = new Creative(db, opportunities, path.join(p.media, "posters"),
+    () => ({ accountId: getSettings(db).cfAccountId, token: getSecret(db, vault, "cfToken"), api: process.env.APEX_CF_API }), logger, changed);
   const publisher = new Publisher(db, accounts, opportunities, logger, changed);
   const rules: Rules = new Rules(db, opportunities, publisher);
   const ingest: ReturnType<typeof createIngest> = createIngest({
@@ -124,11 +134,16 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
   };
 
   return {
-    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules,
+    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules, creative,
     async start() {
       db.run("UPDATE accounts SET state='disconnected'");
+      for (const m of db.all("SELECT id, media_path FROM messages WHERE media_path IS NOT NULL")) {
+        const local = path.join(p.media, path.basename(String(m.media_path)));
+        if (!existsSync(String(m.media_path)) && existsSync(local)) db.run("UPDATE messages SET media_path=? WHERE id=?", local, m.id);
+      }
       backupDaily();
       timers.push(setInterval(() => void publisher.tick().catch((error: unknown) => logger.error("publisher", { error })), 3_000));
+      timers.push(setInterval(() => void creative.tick().catch((error: unknown) => logger.error("creative", { error })), 5_000));
       timers.push(setInterval(backupDaily, 3_600_000));
       // the log file is open in append mode, so copy-and-truncate is safe
       timers.push(setInterval(() => {
