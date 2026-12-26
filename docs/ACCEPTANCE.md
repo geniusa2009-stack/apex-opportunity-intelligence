@@ -20,7 +20,8 @@ Times below are UTC. **REAL** means it ran against WhatsApp or the live instance
 |---|---|
 | Automatic start enabled with the owner's approval; restarts after `kill -9` | LaunchAgent loaded; pid 21908 killed, pid 22229 started by launchd, both accounts reconnected. A reboot with it enabled has not happened yet |
 | Second real account | account 10 (publish role) connected alongside account 1 |
-| A real publishing destination added from the dashboard | one group, on account 10. No message sent |
+| A real publishing destination added from the dashboard | one group, on account 10 |
+| One real message with an image to the owner's test group, after explicit approval | job 1 `sent` at 14:51:09, 1 attempt; opportunity 3 → published. Queued through the publisher module from a one-off script (not the dashboard form), delivered by the running server. "Sent" means WhatsApp accepted it, not that it was read |
 
 ## SIMULATED only
 | What | How |
@@ -44,7 +45,6 @@ Not pressed in the browser: job **Retry**, and **Merge / Not a duplicate** on a 
 | Real network interruption | turn Wi-Fi off for 30 s and on again, account connected |
 | Older group messages on request | after one live message, press **Request older messages** |
 | AI extraction and model de-duplication | enter an API key in Settings (paid), or install a local model in Ollama (a download); then press **Test AI** |
-| Real test message | approve one test group and one message |
 
 ## NOT IMPLEMENTED
 - Embedding-based similarity; without a model, differently worded posts are only *suggested* when category and deadline also match.
