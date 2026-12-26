@@ -282,7 +282,9 @@ pages.publishing = async () => {
   return [
     h("div", { class: "card row between" }, h("b", null, t(settings.emergencyStop ? "Publishing is stopped" : "Publishing is live")),
       btn(settings.emergencyStop ? "Release stop" : "Emergency stop", async () => { await api("/api/emergency-stop", "POST", { stop: !settings.emergencyStop }); render(); }, settings.emergencyStop ? "primary" : "stop")),
-    card("Publish an approved opportunity", form(async (v, el) => {
+    card("Publish an approved opportunity",
+      !approved.length && h("p", { class: "pill warn" }, t("No approved opportunity yet: approve one in the Review Center.")),
+      form(async (v, el) => {
       const destinationIds = [...el.querySelectorAll("input[name=dest]:checked")].map((x) => Number(x.value));
       if (!destinationIds.length || !confirm(t("Queue this message to the selected destinations?"))) return;
       const results = await api("/api/publish", "POST", { opportunityId: v.opportunityId, destinationIds, body: v.body, image: el.elements.image.checked, scheduledAt: v.scheduledAt ? new Date(v.scheduledAt).toISOString() : null, confirm: true });
@@ -298,6 +300,9 @@ pages.publishing = async () => {
       h("div", { class: "row" }, j.status === "queued" && jobAction(j, "pause", "Pause"), j.status === "paused" && jobAction(j, "resume", "Resume"), ["queued", "paused", "failed", "unknown"].includes(j.status) && jobAction(j, "cancel", "Cancel"), ["failed", "unknown"].includes(j.status) && jobAction(j, "retry", "Retry")),
     ]))),
     card("Destinations",
+      !accounts.some((a) => a.role !== "collect") && h("p", null,
+        h("span", { class: "pill warn" }, t("No account is allowed to publish: change its role to “Collect and publish” in WhatsApp Accounts.")), " ",
+        h("a", { href: "#/accounts" }, t("WhatsApp Accounts"))),
       form(async (v, el) => { v.consent = el.elements.consent?.checked || false; await api("/api/destinations", "POST", v); render(); },
         field("Account", select("accountId", accountOptions(accounts, (a) => a.role !== "collect"), primaryOf(accounts, (a) => a.role !== "collect"), { required: true })), field("Type", typeSelect),
         field("Value", input("value", { required: true, dir: "ltr", placeholder: "…@g.us / https://whatsapp.com/channel/… / 2010…" })), field("Name (optional)", input("name")),
