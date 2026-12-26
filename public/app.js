@@ -1,6 +1,6 @@
 "use strict";
 let lang = localStorage.getItem("apex-oi-lang") || "ar";
-const EN = { new: "New", processing: "Processing", needs_verification: "Needs verification", ready_for_review: "Ready for review", approved: "Approved", scheduled: "Scheduled", published: "Published", rejected: "Rejected", archived: "Archived", awaiting_qr: "Waiting for scan", not_opportunity: "Not an opportunity", running: "Running", fully_funded: "Fully funded", partially_funded: "Partially funded", dm: "Private chat" };
+const EN = { new: "New", processing: "Processing", needs_verification: "Needs verification", ready_for_review: "Ready for review", approved: "Approved", scheduled: "Scheduled", published: "Published", rejected: "Rejected", archived: "Archived", awaiting_qr: "Waiting for scan", not_opportunity: "Not an opportunity", running: "Running", web: "Website", failed_count: "failed", fully_funded: "Fully funded", partially_funded: "Partially funded", dm: "Private chat" };
 const t = (s) => (lang === "ar" ? window.AR[s] : EN[s]) || s;
 let csrf = null, meta = { states: [], categories: [], simulated: false }, events = null;
 const root = document.getElementById("root");
@@ -326,6 +326,45 @@ pages.publishing = async () => {
   ];
 };
 
+pages.web = async () => {
+  const sources = await api("/api/web");
+  const fields = (s) => [
+    field("Name (optional)", input("name", { value: s.name || "" })),
+    field("Website address", input("url", { value: s.url || "", required: true, dir: "ltr", placeholder: "https://" })),
+    field("Listing page (optional)", input("listingUrl", { value: s.listing_url || "", dir: "ltr" })),
+    field("Method", select("method", [["auto", t("Automatic")], ["feed", "RSS / Atom"], ["sitemap", "Sitemap"], ["listing", t("Listing page")], ["page", t("Single page")]], s.method || "auto")),
+    field("Every (minutes)", input("frequency", { type: "number", min: 60, value: s.frequency_minutes || 360 })),
+    field("Max pages per cycle", input("maxPages", { type: "number", min: 1, max: 30, value: s.max_pages || 10 })),
+    field("Categories", input("categories", { value: s.categories || "", dir: "ltr", placeholder: "scholarship, competition" })),
+    field("Countries", input("countries", { value: s.countries || "", dir: "ltr", placeholder: "Egypt" })),
+    field("Languages", input("languages", { value: s.languages || "", dir: "ltr", placeholder: "ar, en" })),
+    field("Required keywords", input("keywords", { value: s.keywords || "" })),
+    field("Excluded keywords", input("excluded", { value: s.excluded || "" })),
+    check("Discover new opportunities", input("discoverNew", { type: "checkbox", checked: s.discover_new !== 0 })),
+    check("Watch for changes", input("monitorUpdates", { type: "checkbox", checked: s.monitor_updates !== 0 })),
+  ];
+  const body = (v, el) => ({ ...v, discoverNew: el.elements.discoverNew.checked, monitorUpdates: el.elements.monitorUpdates.checked });
+  const show = (title, content) => openDialog(title, content);
+  return [
+    card("Add website", form(async (v, el) => { await api("/api/web", "POST", body(v, el)); toast(t("Saved")); render(); }, ...fields({}), submit("Add website"))),
+    ...sources.map((s) => card(null,
+      h("h2", { dir: "auto" }, s.name), h("p", { class: "muted", dir: "ltr" }, s.url),
+      h("p", null, pill(s.enabled ? "enabled" : "paused"), " ", `${t("Collected")}: ${s.collected} · ${t("Method")}: ${s.last_method || s.method} · ${t("Last run")}: ${fmt(s.last_run)} · ${t("Next run")}: ${s.enabled ? fmt(s.next_run) : "—"}`),
+      s.last_error && h("p", null, h("span", { class: "pill bad" }, s.last_error)),
+      h("div", { class: "row" },
+        btn("Test connection", async () => { const r = await api(`/api/web/${s.id}/test`, "POST"); toast(`OK · ${r.method} · ${r.found} ${t("links")}`); }),
+        btn("Preview", async () => {
+          const r = await api(`/api/web/${s.id}/preview`, "POST");
+          show("Preview", table(["Title", "Deadline", "Official link", "Result"], r.items.map((i) => [h("a", { href: i.url, target: "_blank", rel: "noreferrer noopener", dir: "auto" }, i.title || i.url), i.deadline || "—", i.officialLink ? h("a", { href: i.officialLink, target: "_blank", rel: "noreferrer noopener" }, new window.URL(i.officialLink).hostname) : "—", t(i.verdict)])));
+        }),
+        btn("Collect now", async () => { const r = await api(`/api/web/${s.id}/collect`, "POST"); toast(`${r.added} ${t("new")} · ${r.updated} ${t("changed")} · ${r.skipped} ${t("skipped")} · ${r.failed} ${t("failed_count")}`); render(); }, "primary"),
+        btn("Edit", () => show("Edit", form(async (v, el) => { await api(`/api/web/${s.id}`, "PATCH", body(v, el)); closeDialog(); render(); }, ...fields(s), submit("Save")))),
+        btn(s.enabled ? "Pause" : "Resume", async () => { await api(`/api/web/${s.id}`, "PATCH", { enabled: !s.enabled }); render(); }),
+        btn("Extraction log", async () => { const d = await api(`/api/web/${s.id}`); show("Extraction log", h("div", null, table(["Time", "Detail"], d.logs.map((l) => [fmt(l.ts), h("div", { dir: "ltr" }, l.message)])), table(["Title", "Result", "Deadline"], d.items.map((i) => [h("a", { href: i.url, target: "_blank", rel: "noreferrer noopener", dir: "auto" }, i.title || i.url), i.status, i.deadline || "—"])))); }),
+        btn("Remove", async () => { if (confirm(t("Remove this website? Collected opportunities stay."))) { await api(`/api/web/${s.id}`, "DELETE"); render(); } }, "danger")))),
+  ];
+};
+
 pages.studio = async () => {
   const [s, settings] = await Promise.all([api("/api/studio"), api("/api/settings")]);
   const generate = (id, kind) => async () => { await api(`/api/studio/${id}/generate`, "POST", { kind }); toast(t("Queued")); render(); };
@@ -457,12 +496,12 @@ pages.settings = async () => {
 /* ---------- shell ---------- */
 const NAV = [
   [null, [["command", "Command Center"]]],
-  ["Collect", [["accounts", "WhatsApp Accounts"], ["sources", "Collection Sources"], ["groups", "Groups and Channels"], ["contacts", "Contacts"]]],
+  ["Collect", [["accounts", "WhatsApp Accounts"], ["sources", "Collection Sources"], ["groups", "Groups and Channels"], ["contacts", "Contacts"], ["web", "Web Sources"]]],
   ["Intelligence", [["intelligence", "Opportunity Intelligence"], ["library", "Opportunity Library"], ["review", "Review Center"], ["studio", "Creative Studio"]]],
   ["Distribute", [["publishing", "Publishing Center"], ["rules", "Automation Rules"]]],
   ["Operate", [["audit", "Activity and Audit Logs"], ["health", "System Health"], ["settings", "Settings"]]],
 ];
-const LIVE = { command: ["accounts", "messages", "opportunities", "publishing", "sources"], accounts: ["accounts"], sources: ["sources", "messages"], intelligence: ["messages", "opportunities"], library: ["opportunities"], review: ["opportunities"], publishing: ["publishing"], studio: ["creative", "opportunities"] };
+const LIVE = { command: ["accounts", "messages", "opportunities", "publishing", "sources"], accounts: ["accounts"], sources: ["sources", "messages"], intelligence: ["messages", "opportunities"], library: ["opportunities"], review: ["opportunities"], publishing: ["publishing"], studio: ["creative", "opportunities"], web: ["web"] };
 const current = () => (pages[location.hash.slice(2)] ? location.hash.slice(2) : "command");
 let dialog = null, sequence = 0;
 

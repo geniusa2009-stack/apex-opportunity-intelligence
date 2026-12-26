@@ -33,7 +33,7 @@ function folderSize(dir: string): number {
 }
 
 export function createApi(app: App) {
-  const { db, accounts, opportunities, publisher, rules, creative } = app;
+  const { db, accounts, opportunities, publisher, rules, creative, web } = app;
   const changed = (topic: string) => void app.bus.emit("changed", topic);
   const n = (sql: string, ...args: string[]) => Number(db.get(sql, ...args)?.n ?? 0);
   const counter = (name: string) => Number(db.get("SELECT n FROM counters WHERE name=?", name)?.n ?? 0);
@@ -384,6 +384,24 @@ export function createApi(app: App) {
     db.audit("admin", "cloudflare.disconnected");
     return { ok: true };
   });
+
+  on("GET", "/api/web", () => web.list());
+  on("POST", "/api/web", ({ body }) => {
+    const id = web.save(body);
+    db.audit("admin", "web.added", `#${id}`);
+    changed("web");
+    return { id };
+  });
+  on("PATCH", "/api/web/:id", ({ params, body }) => (web.save(body, params[0]!), db.audit("admin", "web.updated", `#${params[0]}`), changed("web"), { ok: true }));
+  on("DELETE", "/api/web/:id", ({ params }) => (web.remove(params[0]!), db.audit("admin", "web.removed", `#${params[0]}; opportunities kept`), changed("web"), { ok: true }));
+  on("GET", "/api/web/:id", ({ params }) => web.detail(params[0]!));
+  on("POST", "/api/web/:id/test", async ({ params }) => {
+    const source = web.source(params[0]!);
+    const found = await web.discover(source.listing_url || source.url, source.method);
+    return { method: found.method, found: found.links.length };
+  });
+  on("POST", "/api/web/:id/preview", ({ params }) => web.preview(params[0]!));
+  on("POST", "/api/web/:id/collect", ({ params }) => web.collect(params[0]!));
 
   if (app.simulated) {
     on("POST", "/api/test/message", ({ body }) => {

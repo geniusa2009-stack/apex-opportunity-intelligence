@@ -15,6 +15,8 @@ import { baileysProvider } from "./provider.js";
 import { Publisher } from "./publisher.js";
 import { Rules } from "./rules.js";
 import { openVault, type Vault } from "./secrets.js";
+import { Web } from "./web/engine.js";
+import { createFetcher, type Fetcher } from "./web/fetch.js";
 import { getAiKey, getSecret, getSettings } from "./settings.js";
 
 export interface App {
@@ -30,11 +32,12 @@ export interface App {
   publisher: Publisher;
   rules: Rules;
   creative: Creative;
+  web: Web;
   start(): Promise<void>;
   stop(): void;
 }
 
-export function createApp(options: { home?: string; simulated?: boolean; logger?: Logger } = {}): App {
+export function createApp(options: { home?: string; simulated?: boolean; logger?: Logger; fetcher?: Fetcher } = {}): App {
   const p = paths(options.home);
   mkdirSync(p.home, { recursive: true, mode: 0o700 });
   mkdirSync(p.media, { recursive: true, mode: 0o700 });
@@ -125,6 +128,8 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
     changed,
   });
 
+  const web = new Web({ db, fetcher: options.fetcher ?? createFetcher(), logger, kick: () => ingest.kick(), changed });
+
   const backupDaily = (): void => {
     const last = db.setting<string>("lastBackup", "");
     if (!last || Date.now() - Date.parse(last) > 86_400_000) {
@@ -134,7 +139,7 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
   };
 
   return {
-    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules, creative,
+    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules, creative, web,
     async start() {
       db.run("UPDATE accounts SET state='disconnected'");
       for (const m of db.all("SELECT id, media_path FROM messages WHERE media_path IS NOT NULL")) {
@@ -144,6 +149,7 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
       backupDaily();
       timers.push(setInterval(() => void publisher.tick().catch((error: unknown) => logger.error("publisher", { error })), 3_000));
       timers.push(setInterval(() => void creative.tick().catch((error: unknown) => logger.error("creative", { error })), 5_000));
+      timers.push(setInterval(() => void web.tick().catch((error: unknown) => logger.error("web", { error })), 30_000));
       timers.push(setInterval(backupDaily, 3_600_000));
       // the log file is open in append mode, so copy-and-truncate is safe
       timers.push(setInterval(() => {

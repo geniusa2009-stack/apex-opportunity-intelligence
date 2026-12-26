@@ -9,7 +9,9 @@ const NEVER = [
   "groupUpdate", "groupSettingUpdate", "groupCreate", "groupLeave", "groupAcceptInvite", "newsletterFollow", "newsletterReact",
   "newsletterUpdate", "newsletterCreate", "chatModify", "updateProfile", "requestPairingCode", "puppeteer", "selenium",
 ];
-const source = () => readdirSync(path.resolve("src")).map((name) => [name, readFileSync(path.resolve("src", name), "utf8")] as const);
+const source = () => readdirSync(path.resolve("src"), { recursive: true, encoding: "utf8" })
+  .filter((name) => name.endsWith(".ts"))
+  .map((name) => [name, readFileSync(path.resolve("src", name), "utf8")] as const);
 
 describe("outbound boundary", () => {
   it("never joins, reacts, marks as read or changes account settings", () => {

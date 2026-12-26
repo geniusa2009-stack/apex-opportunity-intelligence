@@ -53,7 +53,7 @@ export class Opportunities {
   }
 
   private findDuplicate(norm: string, data: Extracted): { id: number; match: string } | undefined {
-    const rows = this.db.all("SELECT id, norm_text, links, deadline FROM opportunities ORDER BY id DESC LIMIT 1000");
+    const rows = this.db.all("SELECT id, norm_text, links, deadline, category FROM opportunities ORDER BY id DESC LIMIT 1000");
     const keys = data.links.map(linkKey).filter(Boolean);
     for (const row of rows) {
       if (row.norm_text === norm) return { id: row.id, match: "exact" };
@@ -62,7 +62,9 @@ export class Opportunities {
       const theirs = (JSON.parse(row.links) as string[]).map(linkKey);
       const clash = data.deadline && row.deadline && data.deadline !== row.deadline;
       const text = similarity(norm, row.norm_text);
-      if (!clash && keys.some((k) => theirs.includes(k)) && text >= 0.15) return { id: row.id, match: "link" };
+      // the same application page, date and type also matches across languages
+      const sameCall = data.deadline && row.deadline === data.deadline && row.category === data.category;
+      if (!clash && keys.some((k) => theirs.includes(k)) && (text >= 0.15 || sameCall)) return { id: row.id, match: "link" };
       if (!clash && text >= 0.6) return { id: row.id, match: "similar" };
     }
     return undefined;

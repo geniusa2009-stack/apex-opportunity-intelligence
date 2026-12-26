@@ -29,6 +29,8 @@
     "@anthropic-ai/sdk": "1.25.0",
     "@resvg/resvg-js": "2.6.2",
     "baileys": "7.3.0",
+    "fast-xml-parser": "5.12.2",
+    "node-html-parser": "9.0.23",
     "qrcode": "1.5.4",
     "qrcode-terminal": "0.12.0"
   },

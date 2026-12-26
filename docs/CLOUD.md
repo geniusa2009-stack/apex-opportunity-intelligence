@@ -44,3 +44,16 @@ $0 with Oracle Always Free, Workers AI free plan and Tailscale's personal plan (
 Verification against official opportunity websites; three named automation modes; publishing calendar; the other new dashboard sections; APEX Discover hand-off; dead-letter view for publishing; cloud backup off the server; private GitHub repository (nothing pushed).
 
 The unofficial WhatsApp library (Baileys) is not authorised by WhatsApp; a data-centre address may raise the risk of the number being restricted.
+
+## Providers checked on 27 December 2026 (official pages)
+| Provider | No card? | Free resources | Use for APEX |
+|---|---|---|---|
+| Altare (altare.gg) | not stated | 1 app, 4 GB RAM, 15 GB disk; 13+ (under 18 with a parent's permission), one account | best candidate for the single main server; bot and persistence fit still to be confirmed |
+| Railway | yes | $5 usage a month, 0.5 GB RAM, 0.5 GB volume; acceptable use bans bots that break a service's terms | second candidate |
+| Waifly | yes | 300 MB RAM, no shell, tunnels banned | too small |
+| Northflank | **no**, payment method required | | excluded |
+| Cloudflare Workers / Durable Objects | not stated | 100k requests a day, 10 ms CPU, 5 cron triggers | AI only; cannot hold a WhatsApp connection within these limits |
+
+OpenAI API credits come with ChatGPT **Pro and Business only** (developers.openai.com/api/docs/guides/chatgpt-api-credits); Plus does not qualify. The Images provider was not built.
+
+**Distributed orchestrator: not built.** With one free host able to run the whole platform, splitting it across providers would add duplicate-send risk and no capacity. The single database already owns every job.
