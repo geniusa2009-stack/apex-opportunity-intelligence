@@ -33,7 +33,7 @@ ${vars ? `  <key>EnvironmentVariables</key>\n  <dict>\n${vars}\n  </dict>\n` : "
   <key>ThrottleInterval</key>
   <integer>30</integer>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
   <key>StandardOutPath</key>
   <string>${xml(log)}</string>
   <key>StandardErrorPath</key>
