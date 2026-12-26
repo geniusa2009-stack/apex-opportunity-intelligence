@@ -17,6 +17,6 @@
 
 ## Operations
 - One administrator, no user roles.
-- Automatic start is optional, off by default, and not yet tried on this Mac.
+- Automatic start is optional, off by default; tried for crash restart, not yet across a reboot.
 - The database is not encrypted at rest.
 - Built and tested on macOS only.

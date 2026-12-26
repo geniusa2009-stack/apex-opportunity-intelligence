@@ -15,6 +15,13 @@ Times below are UTC. **REAL** means it ran against WhatsApp or the live instance
 | Listens on localhost only; data owner-only | `lsof`: 127.0.0.1:4817; directories 0700, files 0600 |
 | Log holds no session keys or chat numbers | pattern search of `server.log`: 0 matches |
 
+### Added later on 26 Dec
+| What | Evidence |
+|---|---|
+| Automatic start enabled with the owner's approval; restarts after `kill -9` | LaunchAgent loaded; pid 21908 killed, pid 22229 started by launchd, both accounts reconnected. A reboot with it enabled has not happened yet |
+| Second real account | account 10 (publish role) connected alongside account 1 |
+| A real publishing destination added from the dashboard | one group, on account 10. No message sent |
+
 ## SIMULATED only
 | What | How |
 |---|---|
@@ -34,12 +41,10 @@ Not pressed in the browser: job **Retry**, and **Merge / Not a duplicate** on a 
 |---|---|
 | Live collection (text, image, document) | add a test group as a source, then post in it from another phone |
 | Private-chat collection | add an authorized number as a source and have it send a post |
-| Second real account and isolation | scan a second number's QR |
 | Real network interruption | turn Wi-Fi off for 30 s and on again, account connected |
 | Older group messages on request | after one live message, press **Request older messages** |
 | AI extraction and model de-duplication | enter an API key in Settings (paid), or install a local model in Ollama (a download); then press **Test AI** |
 | Real test message | approve one test group and one message |
-| Automatic start at login | approve, then `npm run autostart enable` |
 
 ## NOT IMPLEMENTED
 - Embedding-based similarity; without a model, differently worded posts are only *suggested* when category and deadline also match.
