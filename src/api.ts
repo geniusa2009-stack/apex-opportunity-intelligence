@@ -84,8 +84,10 @@ export function createApi(app: App) {
   async function resolve(accountId: number, type: string, value: string): Promise<{ jid: string; name: string }> {
     const provider = accounts.provider(accountId);
     if (type === "group") {
-      const group = (await provider.listGroups()).find((g) => g.id === value);
-      if (!group) throw new Error("this account is not a member of that group");
+      const invite = /chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9_-]+)/.exec(value)?.[1];
+      const id = invite ? (await provider.groupByInvite(invite)).id : value;
+      const group = (await provider.listGroups()).find((g) => g.id === id);
+      if (!group) throw new Error("this account is not in that group; join it from your phone first (the platform never joins)");
       return { jid: group.id, name: group.name };
     }
     if (type === "channel") {

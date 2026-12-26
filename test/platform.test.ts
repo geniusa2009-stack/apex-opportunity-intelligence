@@ -223,6 +223,12 @@ describe("web security and data", () => {
     const rebound = await new Promise<number>((r) => http.get({ host: "127.0.0.1", port, path: "/api/session", headers: { host: "evil.example" } }, (res) => r(res.statusCode!)));
     assert.equal(rebound, 421);
     assert.equal((await call("/media/1", { cookie: session })).status, 404);
+    const publisher = await app.accounts.add("P", "both");
+    await wait();
+    const addGroup = (value: string) => call("/api/destinations", { cookie: session, "x-csrf": csrf }, { accountId: publisher, type: "group", value });
+    assert.equal((await addGroup("https://chat.whatsapp.com/MEMBER?s=1")).status, 200, "an invite link to a group the account is in");
+    const outside = await addGroup("https://chat.whatsapp.com/OUTSIDER");
+    assert.match(((await outside.json()) as { error: string }).error, /join it from your phone/);
     for (let i = 0; i < 5; i++) await call("/api/login", {}, { password: "nope" });
     assert.equal((await call("/api/login", {}, { password: "test-password-123" })).status, 429);
     const unknownAccount = await call("/api/sources", { cookie: session, "x-csrf": csrf }, { accountId: 77, type: "group", value: "x" });

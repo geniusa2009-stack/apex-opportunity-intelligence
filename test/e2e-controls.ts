@@ -163,12 +163,13 @@ try {
   const destination = async (type: string, value: string) => {
     await page.selectOption("select[name=accountId]", "1");
     await page.selectOption("select[name=type]", type);
-    await page.fill("input[name=value]", value);
+    if (type === "group") await page.selectOption("select[name=value]", value);
+    else await page.fill("input[name=value]", value);
     if (type === "contact") {
       await page.check("input[name=consent]");
       await page.fill("input[name=consentNote]", "asked by message");
     }
-    await formWith("input[name=value]").locator("button.primary").click();
+    await formWith("[name=value]").locator("button.primary").click();
     await until(`add ${type} destination`, async () => (await api<Row[]>("/api/destinations")).some((d) => d.type === type));
     await page.waitForTimeout(400);
   };

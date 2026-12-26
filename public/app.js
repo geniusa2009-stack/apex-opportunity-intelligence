@@ -261,7 +261,19 @@ async function openOpportunity(id) {
 pages.publishing = async () => {
   const [destinations, jobs, accounts, approved, settings] = await Promise.all([api("/api/destinations"), api("/api/jobs"), api("/api/accounts"), api("/api/opportunities?state=approved,scheduled,published"), api("/api/settings")]);
   const consent = h("div", { class: "wide" });
-  const typeSelect = select("type", opts(["group", "channel", "contact"]), "group", { onchange: () => consent.replaceChildren(...(typeSelect.value === "contact" ? [check("This contact agreed to receive posts", input("consent", { type: "checkbox" })), field("How and when they agreed", input("consentNote"))] : [])) });
+  const valueBox = h("div");
+  const setValue = guard(async () => {
+    const type = typeSelect.value, account = accountSelect.value;
+    consent.replaceChildren(...(type === "contact" ? [check("This contact agreed to receive posts", input("consent", { type: "checkbox" })), field("How and when they agreed", input("consentNote"))] : []));
+    if (type === "group") {
+      const found = account ? await api(`/api/accounts/${account}/discover`) : { groups: [] };
+      const groups = found.groups.sort((a, b) => a.name.localeCompare(b.name));
+      valueBox.replaceChildren(field("Group", select("value", [["", t("Choose…")], ...groups.map((g) => [g.id, g.name])], "", { required: true })));
+    } else valueBox.replaceChildren(field(type === "channel" ? "Channel link" : "Phone number with country code", input("value", { required: true, dir: "ltr" })));
+  });
+  const accountSelect = select("accountId", accountOptions(accounts, (a) => a.role !== "collect"), primaryOf(accounts, (a) => a.role !== "collect"), { required: true, onchange: setValue });
+  const typeSelect = select("type", opts(["group", "channel", "contact"]), "group", { onchange: setValue });
+  setValue();
   const bodyBox = h("textarea", { name: "body", dir: "auto", rows: 12, required: true });
   const picture = h("div");
   const previewLang = select("lang", [["ar", "العربية"], ["en", "English"]], "ar", { onchange: guard(() => preview()) });
@@ -304,8 +316,7 @@ pages.publishing = async () => {
         h("span", { class: "pill warn" }, t("No account is allowed to publish: change its role to “Collect and publish” in WhatsApp Accounts.")), " ",
         h("a", { href: "#/accounts" }, t("WhatsApp Accounts"))),
       form(async (v, el) => { v.consent = el.elements.consent?.checked || false; await api("/api/destinations", "POST", v); render(); },
-        field("Account", select("accountId", accountOptions(accounts, (a) => a.role !== "collect"), primaryOf(accounts, (a) => a.role !== "collect"), { required: true })), field("Type", typeSelect),
-        field("Value", input("value", { required: true, dir: "ltr", placeholder: "…@g.us / https://whatsapp.com/channel/… / 2010…" })), field("Name (optional)", input("name")),
+        field("Account", accountSelect), field("Type", typeSelect), valueBox, field("Name (optional)", input("name")),
         field("Category", input("category")), field("Language", select("language", [["ar", "العربية"], ["en", "English"]], "ar")), consent, submit("Add destination")),
       table(["Name", "Type", "Category", "Account", "Status", "Actions"], destinations.map((d) => [d.name, t(d.type), d.category || "—", d.account || "—",
         d.optedOut ? pill("failed", t("opted out")) : pill(d.enabled ? "enabled" : "disabled"),

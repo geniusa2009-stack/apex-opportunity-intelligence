@@ -100,12 +100,15 @@ try {
 
   await goto(page, "publishing");
   await page.selectOption("select[name=accountId]", { index: 1 });
-  await page.fill("input[name=value]", "120000000002@g.us");
+  await page.selectOption("select[name=value]", "120000000002@g.us");
   await page.fill("input[name=category]", "Students");
-  await page.locator("form", { has: page.locator("input[name=value]") }).locator("button.primary").click();
+  await page.locator("form", { has: page.locator("select[name=value]") }).locator("button.primary").click();
   await page.waitForSelector("input[name=dest]");
   await page.selectOption("select[name=opportunityId]", { index: 1 });
-  await page.waitForFunction("document.querySelector('textarea[name=body]').value.includes('APEX Discover')");
+  for (let i = 0; !(await page.inputValue("textarea[name=body]")).includes("APEX Discover"); i++) {
+    assert.ok(i < 100, "preview did not load");
+    await page.waitForTimeout(100);
+  }
   await page.check("input[name=dest]");
   await page.locator("form", { has: page.locator("textarea[name=body]") }).locator("button.primary").click();
   await page.waitForSelector("td .pill >> text=queued");

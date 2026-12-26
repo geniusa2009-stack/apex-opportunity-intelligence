@@ -37,6 +37,8 @@ export interface Provider {
   logout(): Promise<void>;
   listGroups(): Promise<Chat[]>;
   resolveChannel(invite: string): Promise<Chat>;
+  /** which group an invite link points to; looking it up does not join */
+  groupByInvite(code: string): Promise<Chat>;
   checkNumber(phone: string): Promise<boolean>;
   recentChannelPosts(jid: string, count: number): Promise<number>;
   watchChannel(jid: string): Promise<number>;
@@ -192,6 +194,10 @@ export function baileysProvider(options: ProviderOptions): Provider {
     async listGroups() {
       const groups = await need().groupFetchAllParticipating();
       return Object.values(groups).map((g) => ({ id: g.id, name: g.subject }));
+    },
+    async groupByInvite(code) {
+      const info = await need().groupGetInviteInfo(code);
+      return { id: info.id, name: info.subject };
     },
     async resolveChannel(invite) {
       const meta = (await need().newsletterMetadata("invite", invite)) as unknown as

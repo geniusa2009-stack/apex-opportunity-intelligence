@@ -47,6 +47,7 @@ export function fakeProvider(options: ProviderOptions): Provider {
       { id: "120000000001@g.us", name: "Simulated scholarships group" },
       { id: "120000000002@g.us", name: "Simulated publishing group" },
     ],
+    groupByInvite: async (code) => ({ id: code === "OUTSIDER" ? "120000000077@g.us" : "120000000002@g.us", name: "Invited group" }),
     resolveChannel: async (invite) => ({ id: "120000000009@newsletter", name: "Simulated channel " + invite.slice(0, 4) }),
     checkNumber: async (n) => !n.endsWith("0000"),
     recentChannelPosts: async () => 0,
