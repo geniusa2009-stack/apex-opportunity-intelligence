@@ -1,0 +1,92 @@
+name: cloud image
+on:
+  push:
+    branches: [main, cloud-deploy]
+  workflow_dispatch:
+concurrency:
+  group: cloud-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  packages: write
+env:
+  # APEX ONE is read from its own repository at a fixed commit; it is never copied into this one.
+  APEX_ONE_REPO: geniusa2009-stack/Autonomous-Intelligence-Organization-for-APEX
+  APEX_ONE_REF: 137c3d5410730e17ab61464020e3daefafd78f55
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+  image:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.APEX_ONE_REPO }}
+          ref: ${{ env.APEX_ONE_REF }}
+          path: apex-one-src
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          build-contexts: apexone=./apex-one-src
+          platforms: linux/amd64
+          load: true
+          tags: apex-intelligence:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the container, use it, restart it
+        run: |
+          export SMOKE_SETUP_CODE=$(openssl rand -hex 16) SMOKE_PASSWORD=$(openssl rand -hex 12)
+          docker volume create apexdata
+          run() {
+            docker run -d --name apex --memory 1g --cpus 1.25 -p 127.0.0.1:4817:4817 -v apexdata:/data \
+              -e APEX_PROVIDER=fake -e APEX_PUBLIC_HOST=smoke.invalid -e APEX_SETUP_CODE="$SMOKE_SETUP_CODE" apex-intelligence:ci
+          }
+          trap 'docker logs apex | tail -40' EXIT
+          run
+          node tools/cloud_smoke.mjs first
+          docker stats --no-stream --format 'memory {{.MemUsage}}  cpu {{.CPUPerc}}' apex | tee stats.txt
+          docker rm -f apex && run
+          node tools/cloud_smoke.mjs after
+          docker image inspect apex-intelligence:ci --format 'image size {{.Size}} bytes' | tee -a stats.txt
+      - name: Real WhatsApp client starts (not linked)
+        run: |
+          docker rm -f apex
+          docker run -d --name real -p 127.0.0.1:4817:4817 -e APEX_PUBLIC_HOST=smoke.invalid \
+            -e APEX_SETUP_CODE=$(openssl rand -hex 16) apex-intelligence:ci
+          for i in $(seq 1 60); do curl -fs http://localhost:4817/api/session && break; sleep 1; done
+          curl -fs http://localhost:4817/api/session | grep -q '"simulated":false'
+          docker rm -f real
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoke
+          path: |
+            smoke-guide.pdf
+            stats.txt
+          retention-days: 7
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the tested image (private)
+        run: |
+          image=ghcr.io/${{ github.repository_owner }}/apex-intelligence
+          docker tag apex-intelligence:ci $image:latest
+          docker tag apex-intelligence:ci $image:${{ github.sha }}
+          docker push $image:latest
+          docker push $image:${{ github.sha }}
