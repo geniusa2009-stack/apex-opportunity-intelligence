@@ -74,6 +74,9 @@ export function weeklyRequest(list: Row[], today = now().slice(0, 10)): { facts:
   return { facts: { kind: "weekly", id: 0, title: `تقرير فرص الأسبوع ${today}`, date: today, items }, mustAppear: items.map((i) => i.deadline) };
 }
 
+/** Where the container keeps Chromium; on a computer Playwright's own default is right. */
+const browsers = (): Record<string, string> => (process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {});
+
 export function apexOneRunner(home: string): Runner | null {
   const python = path.join(home, ".venv", "bin", "python");
   if (!existsSync(python) || !existsSync(path.join(home, "apex_one"))) return null;
@@ -81,7 +84,7 @@ export function apexOneRunner(home: string): Runner | null {
     new Promise((resolve, reject) => {
       // no platform secrets reach the child, and it writes nothing into the APEX ONE copy
       const child = spawn(python, [BRIDGE], {
-        env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", PYTHONPATH: home, PYTHONDONTWRITEBYTECODE: "1", LANG: "C.UTF-8" },
+        env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", PYTHONPATH: home, PYTHONDONTWRITEBYTECODE: "1", LANG: "C.UTF-8", ...browsers() },
         timeout: 300_000,
       });
       let out = "";
