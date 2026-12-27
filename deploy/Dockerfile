@@ -12,7 +12,7 @@ RUN npm run -s build && npm prune --omit=dev --silent
 
 FROM python:3.13-slim-bookworm
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers PIP_NO_CACHE_DIR=1
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-core tini && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-core tini libatomic1 && rm -rf /var/lib/apt/lists/*
 COPY --from=app /usr/local/bin/node /usr/local/bin/node
 COPY --from=apexone . /opt/apex-one
 RUN rm -rf /opt/apex-one/.venv /opt/apex-one/.git \
