@@ -33,7 +33,7 @@ COPY --from=app /app/dist dist
 COPY package.json ./
 COPY public public
 COPY tools tools
-RUN useradd --system --uid 10001 apex && mkdir /data && chown apex /data
+RUN useradd --system --create-home --uid 10001 apex && mkdir /data && chown apex /data
 USER apex
 # /data is the only folder that must survive a redeploy
 ENV APEX_HOME=/data APEX_KEY_FILE=/data/vault.key APEX_ONE_HOME=/opt/apex-one APEX_BIND=0.0.0.0 APEX_PORT=4817

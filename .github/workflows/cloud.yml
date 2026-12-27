@@ -56,7 +56,14 @@ jobs:
             docker run -d --name apex --memory 512m --cpus 1 -p 127.0.0.1:4817:4817 -v apexdata:/data \
               -e APEX_PROVIDER=fake -e APEX_PUBLIC_HOST=smoke.invalid -e APEX_SETUP_CODE="$SMOKE_SETUP_CODE" apex-intelligence:ci
           }
-          trap 'docker logs apex | tail -40' EXIT
+          diagnose() {
+            code=$?
+            if [ $code != 0 ]; then
+              docker exec apex /opt/apex-one/.venv/bin/python -c 'from playwright.sync_api import sync_playwright as p; s=p().start(); s.chromium.launch().close(); print("chromium launches")' 2>&1 | tail -c 4000
+              docker logs apex | tail -40
+            fi
+          }
+          trap diagnose EXIT
           run
           node tools/cloud_smoke.mjs first
           docker stats --no-stream --format 'memory {{.MemUsage}}  cpu {{.CPUPerc}}' apex | tee stats.txt

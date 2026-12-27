@@ -6,7 +6,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: main
+    branch: cloud-deploy
     dockerfilePath: ./deploy/Dockerfile
     dockerContext: .
     autoDeployTrigger: "off"
