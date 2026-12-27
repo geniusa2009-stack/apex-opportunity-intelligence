@@ -53,7 +53,7 @@ jobs:
           export SMOKE_SETUP_CODE=$(openssl rand -hex 16) SMOKE_PASSWORD=$(openssl rand -hex 12)
           docker volume create apexdata
           run() {
-            docker run -d --name apex --memory 1g --cpus 1.25 -p 127.0.0.1:4817:4817 -v apexdata:/data \
+            docker run -d --name apex --memory 512m --cpus 1 -p 127.0.0.1:4817:4817 -v apexdata:/data \
               -e APEX_PROVIDER=fake -e APEX_PUBLIC_HOST=smoke.invalid -e APEX_SETUP_CODE="$SMOKE_SETUP_CODE" apex-intelligence:ci
           }
           trap 'docker logs apex | tail -40' EXIT

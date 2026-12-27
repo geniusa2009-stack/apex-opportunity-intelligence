@@ -1,0 +1,17 @@
+# Free Render web service. No persistent disk: data and the WhatsApp link are lost when it restarts,
+# so this is a preview of the dashboard, not the production host.
+services:
+  - type: web
+    name: apex-intelligence
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    envVars:
+      - key: APEX_PORT
+        value: "10000"
+      - key: APEX_SETUP_CODE
+        generateValue: true

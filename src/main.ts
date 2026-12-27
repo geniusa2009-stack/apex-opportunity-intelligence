@@ -27,6 +27,8 @@ const agentPlist = (): string => {
 };
 
 async function run(): Promise<void> {
+  // Render tells a service its own public name
+  process.env.APEX_PUBLIC_HOST ||= process.env.RENDER_EXTERNAL_HOSTNAME ?? "";
   if (process.env.APEX_BIND && !process.env.APEX_PUBLIC_HOST) throw new Error("APEX_BIND needs APEX_PUBLIC_HOST, the HTTPS name of the dashboard");
   const release = acquireLock(P.lock);
   const logger = createLogger();
