@@ -62,6 +62,18 @@ export function guideRequest(o: Row): { facts: Row; mustAppear: string[] } {
   };
 }
 
+/** The verified opportunities closing soonest. Nothing unverified goes into a report. */
+export function weeklyRequest(list: Row[], today = now().slice(0, 10)): { facts: Row; mustAppear: string[] } {
+  const until = new Date(Date.parse(today) + 45 * 86_400_000).toISOString().slice(0, 10);
+  const items = list
+    .filter((o) => o.verification === "verified" && ["approved", "scheduled", "published"].includes(o.state) && o.deadline >= today && o.deadline <= until)
+    .sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)))
+    .slice(0, 15)
+    .map((o) => ({ title: clean(o.title).slice(0, 110), organization: clean(o.organization).slice(0, 80), deadline: o.deadline, link: (o.links ?? [])[0] ?? null }));
+  if (!items.length) throw new Error("nothing to report: verify and approve opportunities whose deadline is within 45 days");
+  return { facts: { kind: "weekly", id: 0, title: `تقرير فرص الأسبوع ${today}`, date: today, items }, mustAppear: items.map((i) => i.deadline) };
+}
+
 export function apexOneRunner(home: string): Runner | null {
   const python = path.join(home, ".venv", "bin", "python");
   if (!existsSync(python) || !existsSync(path.join(home, "apex_one"))) return null;
@@ -115,9 +127,10 @@ export class Documents {
     return { status: row.status, pages: row.pages, checks: report.checks ?? [], evaluated: report.evaluated ?? [], error: row.error, createdAt: row.created_at };
   }
 
-  /** Resolves when the build has finished; the status row says how it went. */
+  /** Resolves when the build has finished; the status row says how it went. Id 0 is the weekly report. */
   async build(id: number): Promise<void> {
-    const o = this.opportunities.get(id);
+    const o = id ? this.opportunities.get(id) : null;
+    const weekly = id ? null : weeklyRequest(this.opportunities.list({ limit: 500 }));
     if (!this.runner) throw new Error("APEX ONE is not installed on this server");
     if (this.busy !== null) throw new Error("another guide is being built; try again in a minute");
     this.busy = id;
@@ -129,10 +142,10 @@ export class Documents {
     try {
       const out = path.join(this.dir, String(id));
       await ensurePrivateDir(out);
-      const request = guideRequest(o);
+      const request = weekly ?? guideRequest(o!);
       const result = await this.runner({ ...request, out });
       if (result.error || !result.pdf) throw new Error(result.error || "no PDF was produced");
-      const checks = await this.checks(o, result, request.facts.link);
+      const checks = o ? await this.checks(o, result, request.facts.link) : await this.weeklyChecks(result, request.facts.items);
       this.db.run("UPDATE documents SET status='ready', pages=?, path=?, report=? WHERE opportunity_id=?",
         result.pages, result.pdf, JSON.stringify({ checks, evaluated: result.evaluated }), id);
     } catch (error) {
@@ -144,12 +157,26 @@ export class Documents {
     }
   }
 
-  private async checks(o: Row, result: GuideResult, link: string | null): Promise<Check[]> {
+  private async weeklyChecks(result: GuideResult, items: Row[]): Promise<Check[]> {
+    const checks = this.engineChecks(result);
+    for (const item of items) {
+      const status = item.link ? await this.checkLink(item.link) : "missing";
+      if (status !== "ok") checks.push({ severity: /HTTP (404|410)/.test(status) ? "error" : "warning", message: `${item.title}: application link ${status}` });
+    }
+    return checks;
+  }
+
+  private engineChecks(result: GuideResult): Check[] {
     const checks: Check[] = result.findings.map((f) => ({
       severity: f.severity === "critical" ? "error" : "warning",
       message: `${f.page ?? ""} ${f.check}: ${f.message}`.trim().slice(0, 300),
     }));
     for (const value of result.missing) checks.push({ severity: "error", message: `missing from the PDF: ${value}` });
+    return checks;
+  }
+
+  private async checks(o: Row, result: GuideResult, link: string | null): Promise<Check[]> {
+    const checks = this.engineChecks(result);
     if (o.deadline && o.deadline < now().slice(0, 10)) checks.push({ severity: "error", message: `the deadline has passed: ${o.deadline}` });
     if (!o.deadline) checks.push({ severity: "warning", message: "no deadline was found for this opportunity" });
     if (o.verification !== "verified") checks.push({ severity: "warning", message: "the facts have not been verified against the provider" });

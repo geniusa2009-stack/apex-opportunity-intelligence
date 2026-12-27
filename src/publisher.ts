@@ -77,7 +77,9 @@ export class Publisher {
     if (!PUBLISHABLE.includes(opportunity.state)) throw new Error("only approved opportunities can be published");
     const when = input.scheduledAt ? new Date(input.scheduledAt) : new Date();
     if (Number.isNaN(when.getTime())) throw new Error("invalid schedule time");
-    const message = this.db.get("SELECT media_path, media_mime, media_status FROM messages WHERE id=?", opportunity.messageRef);
+    const message = this.db.get("SELECT media_path, media_mime, media_status, via FROM messages WHERE id=?", opportunity.messageRef);
+    // a website said it, nobody has checked it: it does not go out
+    if (message?.via === "web" && opportunity.verification !== "verified") throw new Error("this came from a website: check it against the official source and mark it verified first");
     const poster = this.db.get("SELECT path FROM posters WHERE opportunity_id=?", input.opportunityId);
     const image = input.image !== false && poster ? String(poster.path) : input.image !== false && message?.media_status === "stored" && String(message.media_mime).startsWith("image/") ? String(message.media_path) : null;
     const results: Array<{ destinationId: number; jobId?: number; error?: string }> = [];

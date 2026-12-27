@@ -12,6 +12,8 @@ import { CATEGORIES, extract } from "./extract.js";
 import { fakes } from "./fake.js";
 import { STATES, type State } from "./opportunities.js";
 import { chat } from "./cloudflare.js";
+import { weeklyRequest } from "./documents.js";
+import { officialCheck } from "./verify.js";
 import { getSettings, getAiKey, getSecret, setAiKey, setSecret, updateSettings } from "./settings.js";
 import { backgroundPrompt } from "./studio.js";
 
@@ -246,6 +248,11 @@ export function createApi(app: App) {
   on("PATCH", "/api/opportunities/:id", ({ params, body }) => opportunities.edit(params[0]!, body));
   on("POST", "/api/opportunities/:id/state", ({ params, body }) => (opportunities.setState(params[0]!, body.state as State), db.audit("admin", "opportunity.state", `#${params[0]} ${body.state}`), changed("opportunities"), { ok: true }));
   on("POST", "/api/opportunities/:id/verify", ({ params, body }) => (opportunities.verify(params[0]!, Boolean(body.verified)), { ok: true }));
+  on("POST", "/api/opportunities/:id/check", async ({ params }) => {
+    const found = await officialCheck(app.fetcher, opportunities.get(params[0]!));
+    db.audit("admin", "opportunity.checked", `#${params[0]} ${found.kind}`);
+    return found;
+  });
   on("POST", "/api/opportunities/bulk", ({ body }) => {
     const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).slice(0, 200);
     for (const id of ids) opportunities.setState(id, body.state as State);
@@ -352,6 +359,7 @@ export function createApi(app: App) {
   on("GET", "/api/studio", () => ({
     ...creative.status(),
     guides: documents.available,
+    weekly: documents.get(0),
     items: opportunities.list({ limit: 100 }).map((o) => ({ guide: documents.get(o.id), id: o.id, title: o.title, state: o.state, poster: Boolean(creative.posterFile(o.id)), draft: creative.draft(o.id) })),
   }));
   on("POST", "/api/studio/:id/generate", ({ params, body }) => {
@@ -362,7 +370,8 @@ export function createApi(app: App) {
     return { queued: true };
   });
   on("POST", "/api/studio/:id/guide", ({ params }) => {
-    opportunities.get(params[0]!);
+    if (params[0]) opportunities.get(params[0]);
+    else weeklyRequest(opportunities.list({ limit: 500 })); // says now what is missing
     if (!documents.available) throw new Error("APEX ONE is not installed on this server");
     documents.build(params[0]!).catch((error: unknown) => app.logger.warn("guide_failed", { error }));
     db.audit("admin", "guide.requested", `#${params[0]}`);

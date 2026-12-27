@@ -71,12 +71,38 @@ def guide(f: dict) -> dict:
     }
 
 
+def weekly(f: dict) -> dict:
+    pages = [{
+        "label": "01 Cover", "variant": "cover-page", "blocks": [
+            text("APEX DISCOVER · WEEKLY REPORT", "cover-eyebrow", tag="div"),
+            text(f["title"], "cover-subtitle", tag="div"),
+            text(f"{len(f['items'])} فرص متحقق منها", "micro", tag="div"),
+        ],
+    }]
+    for n, start in enumerate(range(0, len(f["items"]), 3), 2):
+        blocks = [{"type": "kicker", "text": "CLOSING SOON"}, {"type": "title", "html": "أقرب المواعيد"}]
+        for item in f["items"][start:start + 3]:
+            blocks.append({"type": "section_bar", "html": escape(item["title"])})
+            blocks.append(text(" · ".join(v for v in ["آخر موعد " + item["deadline"], item["organization"]] if v), "body"))
+            if item["link"]:
+                url = escape(item["link"])
+                blocks.append({"type": "text", "tag": "p", "classes": ["body", "ltr", "latin"],
+                               "html": f'<a href="{url}" style="overflow-wrap:anywhere">{url}</a>'})
+        pages.append({"label": f"{n:02d} Opportunities", "variant": "content-page", "blocks": blocks})
+    return {
+        "schema_version": 1, "id": f"weekly-{f['date']}",
+        "document": {"title": f["title"], "lang": "ar", "dir": "rtl", "program_name": "APEX Discover",
+                     "running_header": "APEX Discover — Weekly Report", "stylesheet": None},
+        "pages": pages,
+    }
+
+
 def main() -> None:
     request = json.load(sys.stdin)
     facts, out = request["facts"], Path(request["out"])
     out.mkdir(parents=True, exist_ok=True)
     source = out / "request.yaml"
-    source.write_text(json.dumps(guide(facts), ensure_ascii=False), encoding="utf-8")  # JSON is valid YAML
+    source.write_text(json.dumps((weekly if facts.get("kind") == "weekly" else guide)(facts), ensure_ascii=False), encoding="utf-8")  # JSON is valid YAML
     decision = build_candidate(source, out / "candidate", profile_id="A4")
     candidate = out / "candidate"
     info = json.loads((candidate / "candidate.json").read_text(encoding="utf-8"))

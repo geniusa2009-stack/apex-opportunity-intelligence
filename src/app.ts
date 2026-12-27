@@ -35,6 +35,7 @@ export interface App {
   creative: Creative;
   web: Web;
   documents: Documents;
+  fetcher: Fetcher;
   start(): Promise<void>;
   stop(): void;
 }
@@ -130,7 +131,8 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
     changed,
   });
 
-  const web = new Web({ db, fetcher: options.fetcher ?? createFetcher(), logger, kick: () => ingest.kick(), changed });
+  const fetcher = options.fetcher ?? createFetcher();
+  const web = new Web({ db, fetcher, logger, kick: () => ingest.kick(), changed });
   const documents = new Documents(db, opportunities, path.join(p.media, "docs"),
     options.guideRunner !== undefined ? options.guideRunner : apexOneRunner(process.env.APEX_ONE_HOME ?? path.join(path.dirname(p.media), "apex-one")),
     (url) => web.checkLink(url), logger, changed);
@@ -144,7 +146,7 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
   };
 
   return {
-    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules, creative, web, documents,
+    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules, creative, web, documents, fetcher,
     async start() {
       db.run("UPDATE accounts SET state='disconnected'");
       for (const m of db.all("SELECT id, media_path FROM messages WHERE media_path IS NOT NULL")) {

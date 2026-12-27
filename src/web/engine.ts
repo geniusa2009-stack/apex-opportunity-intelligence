@@ -2,6 +2,7 @@
  * Website sources: discover pages, read new or changed ones, and hand them to
  * the same opportunity pipeline as WhatsApp posts. Nothing here publishes.
  */
+import { linkKind } from "../verify.js";
 import { createHash } from "node:crypto";
 
 import { now, type Db, type Row } from "../db.js";
@@ -114,7 +115,7 @@ export class Web {
   async checkLink(url: string): Promise<string> {
     try {
       const res = await this.deps.fetcher.get(url);
-      return res.status === 200 ? "ok" : `answered HTTP ${res.status}`;
+      return res.status === 200 ? "ok" : `answered HTTP ${res.status}${linkKind(res.status) === "broken" ? "" : " (not proof that the link is wrong)"}`;
     } catch (error) {
       return `not checked (${(error as Error).message.slice(0, 80)})`;
     }
@@ -164,7 +165,7 @@ export class Web {
       this.db.run("UPDATE messages SET text=?, content_hash=?, edited_at=? WHERE id=?", text, sha(text), now(), existing.message_ref);
       // a changed page needs a person to look before anything else goes out
       for (const o of this.db.all("SELECT id, state FROM opportunities WHERE message_ref=?", existing.message_ref)) {
-        this.db.run("UPDATE opportunities SET state=CASE WHEN state IN ('rejected','archived') THEN state ELSE 'needs_verification' END, updated_at=? WHERE id=?", now(), o.id);
+        this.db.run("UPDATE opportunities SET state=CASE WHEN state IN ('rejected','archived') THEN state ELSE 'needs_verification' END, verification='unverified', updated_at=? WHERE id=?", now(), o.id);
         this.db.run("UPDATE jobs SET status='paused', error='source page changed' WHERE opportunity_id=? AND status='queued'", o.id);
         this.db.run("INSERT INTO history (opportunity_id, ts, actor, action, detail) VALUES (?,?,'system','source_changed',?)", o.id, now(), url);
       }

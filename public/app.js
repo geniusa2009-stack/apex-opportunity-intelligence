@@ -252,10 +252,30 @@ async function openOpportunity(id) {
       submit("Save")),
     h("p"),
     h("div", { class: "row" }, btn("Approve", state("approved"), "primary"), btn("Reject", state("rejected"), "danger"), btn("Archive", state("archived")),
+      btn("Check official source", async () => {
+        const c = await api(`/api/opportunities/${id}/check`, "POST");
+        const link = { ok: "The official page answers.", broken: "The official page is gone (404/410).", restricted: "The site refused the check; this does not prove the link is wrong.", temporary: "The site failed for now; try again later.", unchecked: "The page could not be read; open it yourself.", none: "There is no official link." }[c.kind];
+        const lines = [t(link) + (c.status ? ` (HTTP ${c.status})` : "")];
+        if (c.deadlineOnPage !== null) lines.push(t(c.deadlineOnPage ? "The deadline appears on the official page." : "The deadline was NOT found on the official page."));
+        if (c.titleWords) lines.push(`${t("Title words found on the page")}: ${c.titleWords.found}/${c.titleWords.of}`);
+        lines.push(t("Open the page and confirm before marking it verified."));
+        window.alert(lines.join("\n"));
+      }),
       btn(o.verification === "verified" ? "Mark unverified" : "Mark verified", async () => { await api(`/api/opportunities/${id}/verify`, "POST", { verified: o.verification !== "verified" }); await again(); }),
       (() => { const target = input("into", { type: "number", min: 1, placeholder: t("Merge into #") }); return h("span", { class: "row" }, target, btn("Merge", async () => { await api("/api/opportunities/merge", "POST", { into: target.value, from: id }); closeDialog(); render(); })); })()),
     o.attributions.length > 1 && card("Also seen in", table(["Source", "Time", "Result"], o.attributions.map((a) => [a.source, fmt(a.ts), a.match]))),
     card("History", table(["Time", "Actor", "Action", "Detail"], o.history.map((x) => [fmt(x.ts), x.actor, x.action, x.detail || ""])))));
+}
+
+// the next 30 days: what is queued to go out, and which deadlines close
+function calendar(jobs, opportunities) {
+  const day = (d) => new Date(d).toLocaleDateString("en-CA");
+  const start = day(Date.now()), end = day(Date.now() + 30 * 86400000);
+  const rows = [
+    ...jobs.filter((j) => ["queued", "paused"].includes(j.status)).map((j) => [day(j.scheduledAt ?? j.scheduled_at), "Post", `#${j.opportunityId ?? j.opportunity_id} ${j.destination ?? ""}`, pill(j.status)]),
+    ...opportunities.filter((o) => o.deadline).map((o) => [o.deadline, "Deadline", `#${o.id} ${o.title.slice(0, 80)}`, pill(o.verification === "verified" ? "approved" : "needs_verification", t(o.verification === "verified" ? "Verified" : "Unverified"))]),
+  ].filter(([d]) => d >= start && d <= end).sort((a, b) => a[0].localeCompare(b[0]));
+  return card("Publishing calendar", rows.length ? table(["Day", "Type", "Opportunity", "Status"], rows.map(([d, type, what, state]) => [d, t(type), h("span", { dir: "auto" }, what), state])) : h("p", { class: "muted" }, t("Nothing is scheduled in the next 30 days.")));
 }
 
 pages.publishing = async () => {
@@ -294,6 +314,7 @@ pages.publishing = async () => {
   return [
     h("div", { class: "card row between" }, h("b", null, t(settings.emergencyStop ? "Publishing is stopped" : "Publishing is live")),
       btn(settings.emergencyStop ? "Release stop" : "Emergency stop", async () => { await api("/api/emergency-stop", "POST", { stop: !settings.emergencyStop }); render(); }, settings.emergencyStop ? "primary" : "stop")),
+    calendar(jobs, approved),
     card("Publish an approved opportunity",
       !approved.length && h("p", { class: "pill warn" }, t("No approved opportunity yet: approve one in the Review Center.")),
       form(async (v, el) => {
@@ -387,6 +408,16 @@ pages.studio = async () => {
     card("ChatGPT Images",
       h("p", null, pill("warn", t("Automatic generation is not available"))),
       h("p", { class: "muted" }, t("OpenAI does not offer image generation to other apps through a ChatGPT subscription. Copy the prompt, create the image in ChatGPT yourself, then upload it here."))),
+    s.guides && card("Weekly report",
+      h("p", { class: "muted" }, t("Verified opportunities closing within 45 days, as an APEX ONE PDF.")),
+      h("div", { class: "row" },
+        s.weekly?.status !== "building" && btn("Build weekly report", async () => { await api("/api/studio/0/guide", "POST"); toast(t("Building the guide")); render(); }),
+        s.weekly && pill(s.weekly.status === "failed" ? "failed" : s.weekly.status === "building" ? "running" : s.weekly.status === "approved" ? "approved" : "needs_verification",
+          t({ building: "running", ready: "Guide awaiting approval", approved: "Guide approved", failed: "Guide failed" }[s.weekly.status])),
+        s.weekly?.status === "ready" && !s.weekly.checks.some((c) => c.severity === "error") && btn("Approve guide", async () => { await api("/api/studio/0/guide/approve", "POST"); render(); }),
+        (s.weekly?.status === "ready" || s.weekly?.status === "approved") && h("a", { href: "/doc/0" }, `${t("Download PDF")} (${s.weekly.pages} ${t("pages")})`)),
+      s.weekly?.error && h("p", null, h("span", { class: "pill bad" }, s.weekly.error)),
+      s.weekly?.checks.length > 0 && h("ul", { class: "muted" }, s.weekly.checks.map((c) => h("li", { dir: "auto" }, h("span", { class: c.severity === "error" ? "pill bad" : "pill warn" }, t(c.severity === "error" ? "Error" : "Warning")), " ", c.message)))),
     card("Brand voice", form(async (v, el) => { await api("/api/settings", "PATCH", { brandVoice: v.brandVoice, autoPrepare: el.elements.autoPrepare.checked }); toast(t("Saved")); render(); },
       field("Writing instructions", h("textarea", { name: "brandVoice", rows: 5, value: settings.brandVoice, dir: "auto" }), "wide"),
       check("Prepare a post and image for every new opportunity", input("autoPrepare", { type: "checkbox", checked: settings.autoPrepare })), submit("Save"))),
