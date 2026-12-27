@@ -111,7 +111,7 @@ export class Web {
   }
 
   /** Whether the application address answers. It says nothing about the facts on it. */
-  private async checkLink(url: string): Promise<string> {
+  async checkLink(url: string): Promise<string> {
     try {
       const res = await this.deps.fetcher.get(url);
       return res.status === 200 ? "ok" : `answered HTTP ${res.status}`;

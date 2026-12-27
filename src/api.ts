@@ -33,7 +33,7 @@ function folderSize(dir: string): number {
 }
 
 export function createApi(app: App) {
-  const { db, accounts, opportunities, publisher, rules, creative, web } = app;
+  const { db, accounts, opportunities, publisher, rules, creative, web, documents } = app;
   const changed = (topic: string) => void app.bus.emit("changed", topic);
   const n = (sql: string, ...args: string[]) => Number(db.get(sql, ...args)?.n ?? 0);
   const counter = (name: string) => Number(db.get("SELECT n FROM counters WHERE name=?", name)?.n ?? 0);
@@ -351,7 +351,8 @@ export function createApi(app: App) {
 
   on("GET", "/api/studio", () => ({
     ...creative.status(),
-    items: opportunities.list({ limit: 100 }).map((o) => ({ id: o.id, title: o.title, state: o.state, poster: Boolean(creative.posterFile(o.id)), draft: creative.draft(o.id) })),
+    guides: documents.available,
+    items: opportunities.list({ limit: 100 }).map((o) => ({ guide: documents.get(o.id), id: o.id, title: o.title, state: o.state, poster: Boolean(creative.posterFile(o.id)), draft: creative.draft(o.id) })),
   }));
   on("POST", "/api/studio/:id/generate", ({ params, body }) => {
     const kind = body.kind === "write" ? "write" : "poster";
@@ -360,6 +361,14 @@ export function createApi(app: App) {
     void creative.tick();
     return { queued: true };
   });
+  on("POST", "/api/studio/:id/guide", ({ params }) => {
+    opportunities.get(params[0]!);
+    if (!documents.available) throw new Error("APEX ONE is not installed on this server");
+    documents.build(params[0]!).catch((error: unknown) => app.logger.warn("guide_failed", { error }));
+    db.audit("admin", "guide.requested", `#${params[0]}`);
+    return { started: true };
+  });
+  on("POST", "/api/studio/:id/guide/approve", ({ params }) => (documents.approve(params[0]!), db.audit("admin", "guide.approved", `#${params[0]}`), { ok: true }));
   on("POST", "/api/studio/:id/draft", ({ params, body }) => (creative.saveDraft(params[0]!, String(body.body ?? "")), db.audit("admin", "draft.saved", `#${params[0]}`), { ok: true }));
   on("GET", "/api/studio/:id/prompt", ({ params }) => ({ prompt: backgroundPrompt(opportunities.get(params[0]!)) + " Portrait 4:5." }));
   on("POST", "/api/studio/:id/upload", async ({ params, body }) => {
@@ -420,6 +429,7 @@ export function createApi(app: App) {
       return undefined;
     },
     poster: (id: number) => creative.posterFile(id),
+    guide: (id: number) => documents.file(id),
     media(messageRef: number): Row | undefined {
       return db.get("SELECT media_path, media_mime, media_name FROM messages WHERE id=? AND media_status='stored'", messageRef);
     },

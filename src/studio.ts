@@ -27,6 +27,8 @@ const STYLES: Record<string, { label: string; accent: string; scene: string }> =
 };
 const style = (category: string) => STYLES[category] ?? STYLES.other!;
 
+export const categoryLabel = (category: string): string => style(category).label;
+
 export const backgroundPrompt = (o: Row): string =>
   `Editorial poster background: ${style(o.category).scene}. Deep royal blue and silver palette, cinematic, premium, ` +
   "plenty of dark negative space. No text, no letters, no numbers, no logos, no flags, no watermarks, no real people's faces.";

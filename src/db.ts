@@ -82,6 +82,7 @@ CREATE INDEX IF NOT EXISTS audit_action ON audit (action, ts);
 CREATE TABLE IF NOT EXISTS ai_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, opportunity_id INTEGER NOT NULL, status TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, run_after TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, finished_at TEXT);
 CREATE TABLE IF NOT EXISTS drafts (opportunity_id INTEGER PRIMARY KEY, body TEXT NOT NULL, warnings TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS documents (opportunity_id INTEGER PRIMARY KEY, status TEXT NOT NULL, pages INTEGER, path TEXT, report TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS posters (opportunity_id INTEGER PRIMARY KEY, path TEXT NOT NULL, origin TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS web_sources (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, url TEXT NOT NULL, listing_url TEXT NOT NULL DEFAULT '',
   method TEXT NOT NULL, frequency_minutes INTEGER NOT NULL, max_pages INTEGER NOT NULL, categories TEXT NOT NULL DEFAULT '', countries TEXT NOT NULL DEFAULT '',

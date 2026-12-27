@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { Accounts } from "./accounts.js";
 import { Creative } from "./creative.js";
+import { apexOneRunner, Documents, type Runner } from "./documents.js";
 import { Db, now, paths, type Paths, type Row } from "./db.js";
 import { fakeProvider } from "./fake.js";
 import { createIngest, language } from "./ingest.js";
@@ -33,11 +34,12 @@ export interface App {
   rules: Rules;
   creative: Creative;
   web: Web;
+  documents: Documents;
   start(): Promise<void>;
   stop(): void;
 }
 
-export function createApp(options: { home?: string; simulated?: boolean; logger?: Logger; fetcher?: Fetcher } = {}): App {
+export function createApp(options: { home?: string; simulated?: boolean; logger?: Logger; fetcher?: Fetcher; guideRunner?: Runner | null } = {}): App {
   const p = paths(options.home);
   mkdirSync(p.home, { recursive: true, mode: 0o700 });
   mkdirSync(p.media, { recursive: true, mode: 0o700 });
@@ -129,6 +131,9 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
   });
 
   const web = new Web({ db, fetcher: options.fetcher ?? createFetcher(), logger, kick: () => ingest.kick(), changed });
+  const documents = new Documents(db, opportunities, path.join(p.media, "docs"),
+    options.guideRunner !== undefined ? options.guideRunner : apexOneRunner(process.env.APEX_ONE_HOME ?? path.join(path.dirname(p.media), "apex-one")),
+    (url) => web.checkLink(url), logger, changed);
 
   const backupDaily = (): void => {
     const last = db.setting<string>("lastBackup", "");
@@ -139,7 +144,7 @@ export function createApp(options: { home?: string; simulated?: boolean; logger?
   };
 
   return {
-    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules, creative, web,
+    paths: p, db, vault, logger, simulated, bus, accounts, ingest, opportunities, publisher, rules, creative, web, documents,
     async start() {
       db.run("UPDATE accounts SET state='disconnected'");
       for (const m of db.all("SELECT id, media_path FROM messages WHERE media_path IS NOT NULL")) {

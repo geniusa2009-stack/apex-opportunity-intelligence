@@ -27,13 +27,15 @@ const agentPlist = (): string => {
 };
 
 async function run(): Promise<void> {
+  if (process.env.APEX_BIND && !process.env.APEX_PUBLIC_HOST) throw new Error("APEX_BIND needs APEX_PUBLIC_HOST, the HTTPS name of the dashboard");
   const release = acquireLock(P.lock);
   const logger = createLogger();
   const app = createApp({ logger });
   const server = createServer(app, PORT);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(PORT, "127.0.0.1", resolve);
+    // APEX_BIND is for a container behind the host's HTTPS proxy; on a computer the dashboard stays local
+    server.listen(PORT, process.env.APEX_BIND || "127.0.0.1", resolve);
   });
   await app.start();
   logger.info("started", { port: PORT, simulated: app.simulated });

@@ -397,6 +397,14 @@ pages.studio = async () => {
         btn("Copy image prompt", async () => { await window.navigator.clipboard.writeText((await api(`/api/studio/${o.id}/prompt`)).prompt); toast(t("Copied")); }),
         h("label", { class: "check" }, t("Replace image"), upload(o.id))),
       o.poster && h("div", null, h("img", { class: "preview", src: `/poster/${o.id}?v=${Date.now()}`, alt: "" }), h("p", null, h("a", { href: `/poster/${o.id}`, download: `apex-${o.id}.png` }, t("Download")))),
+      s.guides && h("div", { class: "row" },
+        o.guide?.status !== "building" && btn("Build PDF guide", async () => { await api(`/api/studio/${o.id}/guide`, "POST"); toast(t("Building the guide")); render(); }),
+        o.guide && pill(o.guide.status === "failed" ? "failed" : o.guide.status === "building" ? "running" : o.guide.status === "approved" ? "approved" : "needs_verification",
+          t({ building: "running", ready: "Guide awaiting approval", approved: "Guide approved", failed: "Guide failed" }[o.guide.status])),
+        o.guide?.status === "ready" && !o.guide.checks.some((c) => c.severity === "error") && btn("Approve guide", async () => { await api(`/api/studio/${o.id}/guide/approve`, "POST"); render(); }),
+        (o.guide?.status === "ready" || o.guide?.status === "approved") && h("a", { href: `/doc/${o.id}` }, `${t("Download PDF")} (${o.guide.pages} ${t("pages")})`)),
+      o.guide?.error && h("p", null, h("span", { class: "pill bad" }, o.guide.error)),
+      o.guide?.checks.length > 0 && h("ul", { class: "muted" }, o.guide.checks.map((c) => h("li", { dir: "auto" }, h("span", { class: c.severity === "error" ? "pill bad" : "pill warn" }, t(c.severity === "error" ? "Error" : "Warning")), " ", c.message))),
       o.draft && form(async (v) => { await api(`/api/studio/${o.id}/draft`, "POST", { body: v.body }); toast(t("Saved")); render(); },
         o.draft.warnings.length > 0 && h("p", { class: "wide" }, h("span", { class: "pill bad" }, `${t("Not found in the source, check before publishing")}: ${o.draft.warnings.join(" · ")}`)),
         field("AI draft", h("textarea", { name: "body", rows: 10, value: o.draft.body, dir: "auto" }), "wide"), submit("Save")))),
@@ -562,24 +570,25 @@ function shell() {
   render();
 }
 
-function authScreen(setup) {
+function authScreen(setup, needsCode) {
+  const code = needsCode && input("code", { type: "password", required: true, autocomplete: "off", dir: "ltr", "aria-label": t("Setup code") });
   applyDirection();
   const password = input("password", { type: "password", required: true, minLength: setup ? 10 : 1, autocomplete: setup ? "new-password" : "current-password", "aria-label": t("Password") });
   root.replaceChildren(h("div", { class: "auth" }, h("form", { onsubmit: guard(async (e) => {
     e.preventDefault();
-    csrf = (await api(setup ? "/api/setup" : "/api/login", "POST", { password: password.value })).csrf;
+    csrf = (await api(setup ? "/api/setup" : "/api/login", "POST", { password: password.value, code: code ? code.value : undefined })).csrf;
     await boot();
   }) },
     h("img", { src: "/logo.jpg", alt: "APEX" }), h("h1", null, t(setup ? "Create administrator password" : "Sign in")),
-    field("Password", password), setup && h("p", { class: "muted" }, t("At least 10 characters")), submit("Sign in"),
-    h("button", { type: "button", onclick: () => { lang = lang === "ar" ? "en" : "ar"; localStorage.setItem("apex-oi-lang", lang); authScreen(setup); } }, lang === "ar" ? "English" : "العربية"))));
+    code && field("Setup code", code), field("Password", password), setup && h("p", { class: "muted" }, t("At least 10 characters")), submit("Sign in"),
+    h("button", { type: "button", onclick: () => { lang = lang === "ar" ? "en" : "ar"; localStorage.setItem("apex-oi-lang", lang); authScreen(setup, needsCode); } }, lang === "ar" ? "English" : "العربية"))));
 }
 
 async function boot() {
   const session = await api("/api/session");
   events?.close();
   events = null;
-  if (!session.authenticated) return authScreen(session.setup);
+  if (!session.authenticated) return authScreen(session.setup, session.setupCode);
   csrf = session.csrf;
   meta = await api("/api/meta");
   events = new EventSource("/api/events");

@@ -100,11 +100,22 @@ export function createServer(app: App, port: number): http.Server {
     const admin = db.get<{ salt: string; hash: string }>("SELECT salt, hash FROM admin WHERE id=1");
     const current = session(req);
     if (url.pathname === "/api/session") {
-      return send(res, 200, { setup: !admin, authenticated: Boolean(current), csrf: current?.csrf ?? null, simulated: app.simulated });
+      return send(res, 200, { setup: !admin, setupCode: !admin && Boolean(process.env.APEX_BIND), authenticated: Boolean(current), csrf: current?.csrf ?? null, simulated: app.simulated });
     }
     if (url.pathname === "/api/setup" && method === "POST") {
       if (admin) return send(res, 409, { error: "already set up" });
-      const password = String((await readBody(req)).password ?? "");
+      const body = await readBody(req);
+      const password = String(body.password ?? "");
+      // on a public server the first visitor must not be able to claim the administrator account
+      if (process.env.APEX_BIND) {
+        const expected = process.env.APEX_SETUP_CODE ?? "";
+        const given = String(body.code ?? "");
+        if (failures.filter((at) => at > Date.now() - 300_000).length >= 5) return send(res, 429, { error: "too many attempts; wait five minutes" });
+        if (expected.length < 16 || given.length !== expected.length || !timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {
+          failures.push(Date.now());
+          return send(res, 403, { error: "wrong setup code (set APEX_SETUP_CODE, at least 16 characters, on the server)" });
+        }
+      }
       if (password.length < 10) return send(res, 400, { error: "use at least 10 characters" });
       const salt = randomBytes(16);
       db.run("INSERT INTO admin VALUES (1,?,?)", salt.toString("hex"), (await derive(password, salt, 64)).toString("hex"));
@@ -159,6 +170,14 @@ export function createServer(app: App, port: number): http.Server {
       const file = api.poster(Number(poster[1]));
       if (!file || !existsSync(file)) return send(res, 404, { error: "not found" });
       res.writeHead(200, { ...HEADERS, "content-type": file.endsWith(".png") ? "image/png" : "image/jpeg" });
+      createReadStream(file).pipe(res);
+      return;
+    }
+    const guide = /^\/doc\/(\d+)$/.exec(url.pathname);
+    if (guide) {
+      const file = api.guide(Number(guide[1]));
+      if (!file || !existsSync(file)) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { ...HEADERS, "content-type": "application/pdf", "content-disposition": `attachment; filename="apex-guide-${guide[1]}.pdf"` });
       createReadStream(file).pipe(res);
       return;
     }
