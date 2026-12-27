@@ -110,6 +110,16 @@ export class Web {
     return parsePage(res.body, res.url);
   }
 
+  /** Whether the application address answers. It says nothing about the facts on it. */
+  private async checkLink(url: string): Promise<string> {
+    try {
+      const res = await this.deps.fetcher.get(url);
+      return res.status === 200 ? "ok" : `answered HTTP ${res.status}`;
+    } catch (error) {
+      return `not checked (${(error as Error).message.slice(0, 80)})`;
+    }
+  }
+
   /** Why a page should not become an opportunity, or null. */
   private reject(source: Row, page: Page, text: string): string | null {
     const lower = text.toLowerCase();
@@ -180,7 +190,9 @@ export class Web {
         if (!budget) break;
         const known = this.db.get("SELECT * FROM web_items WHERE source_id=? AND url=?", id, link.url);
         // known pages are re-checked daily for changed deadlines or conditions
-        if (known && (!source.monitor_updates || Date.now() - Date.parse(known.checked_at) < 86_400_000)) continue;
+        // a sitemap date newer than our last look means "read it now"; an older one means nothing to do
+        const moved = link.updated ? Date.parse(link.updated) > Date.parse(known?.checked_at) : null;
+        if (known && (!source.monitor_updates || moved === false || (moved === null && Date.now() - Date.parse(known.checked_at) < 86_400_000))) continue;
         if (!known && !source.discover_new) continue;
         budget--;
         try {
@@ -193,11 +205,13 @@ export class Web {
             continue;
           }
           const why = known?.message_ref ? null : this.reject(source, page, text);
+          const linkStatus = why || !page.officialLink ? null : await this.checkLink(page.officialLink);
+          if (linkStatus && linkStatus !== "ok") this.log(id, "warn", `application link ${linkStatus}: ${page.officialLink}`);
           const ref = why ? null : this.store(source, link.url, text, known);
           this.db.run(
-            `INSERT INTO web_items (source_id, url, title, hash, status, message_ref, deadline, first_seen, checked_at) VALUES (?,?,?,?,?,?,?,?,?)
-             ON CONFLICT(source_id, url) DO UPDATE SET title=excluded.title, hash=excluded.hash, status=excluded.status, message_ref=excluded.message_ref, deadline=excluded.deadline, checked_at=excluded.checked_at`,
-            id, link.url, page.title || link.title, hash, why ?? "collected", ref, page.deadline ?? extract(text).deadline, now(), now(),
+            `INSERT INTO web_items (source_id, url, title, hash, status, message_ref, deadline, first_seen, checked_at, link_status) VALUES (?,?,?,?,?,?,?,?,?,?)
+             ON CONFLICT(source_id, url) DO UPDATE SET link_status=excluded.link_status, title=excluded.title, hash=excluded.hash, status=excluded.status, message_ref=excluded.message_ref, deadline=excluded.deadline, checked_at=excluded.checked_at`,
+            id, link.url, page.title || link.title, hash, why ?? "collected", ref, page.deadline ?? extract(text).deadline, now(), now(), linkStatus,
           );
           if (why) result.skipped++;
           else if (known?.message_ref) result.updated++;
@@ -266,7 +280,7 @@ export class Web {
   detail(id: number): Row {
     return {
       logs: this.db.all("SELECT ts, level, message FROM web_logs WHERE source_id=? ORDER BY id DESC LIMIT 60", id),
-      items: this.db.all("SELECT url, title, status, deadline, checked_at AS checkedAt FROM web_items WHERE source_id=? ORDER BY id DESC LIMIT 60", id),
+      items: this.db.all("SELECT url, title, status, deadline, link_status AS linkStatus, checked_at AS checkedAt FROM web_items WHERE source_id=? ORDER BY id DESC LIMIT 60", id),
     };
   }
 

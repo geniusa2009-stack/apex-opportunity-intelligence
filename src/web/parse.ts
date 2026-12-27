@@ -13,6 +13,8 @@ export function unwrap(url: string): string {
 export interface Link {
   url: string;
   title: string;
+  /** sitemap lastmod */
+  updated?: string;
 }
 
 export interface Page {
@@ -57,8 +59,8 @@ export function parseFeed(body: string, base: string): Link[] {
 export function parseSitemap(body: string, base: string): { pages: Link[]; maps: string[] } {
   const doc = xml(body);
   const sorted = (list: any[]) => list.sort((a, b) => str(b.lastmod).localeCompare(str(a.lastmod)))
-    .flatMap((u) => { const url = absolute(str(u.loc), base); return url ? [url] : []; });
-  return { pages: sorted(many<any>(doc.urlset?.url)).map((url) => ({ url, title: "" })), maps: sorted(many<any>(doc.sitemapindex?.sitemap)) };
+    .flatMap((u) => { const url = absolute(str(u.loc), base); return url ? [{ url, title: "", updated: str(u.lastmod) || undefined }] : []; });
+  return { pages: sorted(many<any>(doc.urlset?.url)), maps: sorted(many<any>(doc.sitemapindex?.sitemap)).map((m) => m.url) };
 }
 
 const NOISE = "script, style, noscript, template, svg, nav, header, footer, aside, form, iframe";
@@ -110,7 +112,7 @@ export function parsePage(html: string, base: string): Page {
   const data = jsonLd(root);
   const typed = data.find((d) => /JobPosting|Event|Scholarship|Grant|EducationalOccupationalProgram|Course/.test(String(d["@type"])));
   const meta = (name: string) => root.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.getAttribute("content")?.trim() ?? "";
-  const rawDate = typed?.validThrough ?? typed?.applicationDeadline;
+  const rawDate = typed?.validThrough ?? typed?.applicationDeadline ?? typed?.expires;
   const org = typed?.hiringOrganization ?? typed?.organizer ?? typed?.provider ?? typed?.funder;
   root.querySelectorAll(NOISE).forEach((n) => n.remove());
   root.querySelectorAll("[class*=share], [class*=related], [class*=comment], [class*=sidebar], [class*=newsletter], [class*=advert]").forEach((n) => {
@@ -120,7 +122,9 @@ export function parsePage(html: string, base: string): Page {
   const candidates = root.querySelectorAll("article, main, [class*=entry-content], [class*=post-content], [itemprop=articleBody]");
   const main = candidates.sort((a, b) => b.text.length - a.text.length).find((n) => n.text.trim().length > 300) ?? root.querySelector("body") ?? root;
   const host = new URL(base).hostname.replace(/^www\./, "");
-  let official: { url: string; score: number } | null = null;
+  // the page's own structured data naming the provider's page wins over guessing from link labels
+  const named = typeof typed?.sameAs === "string" ? absolute(typed.sameAs, base) : null;
+  let official: { url: string; score: number } | null = named && new URL(named).hostname.replace(/^www\./, "") !== host ? { url: named, score: 9 } : null;
   for (const a of main.querySelectorAll("a[href]")) {
     const found = absolute(a.getAttribute("href")!, base);
     if (!found) continue;

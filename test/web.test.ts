@@ -9,7 +9,13 @@ import { test } from "node:test";
 import { createApp } from "../src/app.js";
 import { createLogger } from "../src/logger.js";
 import { createFetcher, isPublicAddress, robotsRules } from "../src/web/fetch.js";
-import { unwrap } from "../src/web/parse.js";
+import { parsePage, parseSitemap, unwrap } from "../src/web/parse.js";
+
+test("structured data gives the expiry and the provider's own page; sitemaps keep their dates", () => {
+  const page = parsePage(`<html><head><script type="application/ld+json">{"@graph":[{"@type":"MonetaryGrant","expires":"2027-01-06","sameAs":"https://provider.example.org/apply","funder":{"name":"Trust"}}]}</script></head><body><h1>Scholarship</h1></body></html>`, "https://agg.example.com/s/1");
+  assert.deepEqual([page.deadline, page.officialLink, page.organization], ["2027-01-06", "https://provider.example.org/apply", "Trust"]);
+  assert.equal(parseSitemap("<urlset><url><loc>https://a.example/x</loc><lastmod>2026-09-18</lastmod></url></urlset>", "https://a.example/").pages[0]!.updated, "2026-09-18");
+});
 
 test("redirect wrappers give the real application address", () => {
   assert.equal(unwrap("https://a.example/link?u=https%3A%2F%2Fjobs.example.org%2Fapply%3Fx%3D1"), "https://jobs.example.org/apply?x=1");

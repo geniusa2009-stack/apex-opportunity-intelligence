@@ -107,6 +107,8 @@ export class Db {
     chmodSync(file, 0o600);
     this.raw.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
     this.raw.exec(SCHEMA);
+    // columns added after a table first shipped
+    if (!this.all("PRAGMA table_info(web_items)").some((c) => c.name === "link_status")) this.raw.exec("ALTER TABLE web_items ADD COLUMN link_status TEXT");
   }
 
   all<T = Row>(sql: string, ...args: SQLInputValue[]): T[] {
